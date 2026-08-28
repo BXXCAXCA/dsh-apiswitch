@@ -4,7 +4,7 @@ APISwitch for DeepSeek Harness is a plugin-focused fork of
 [APISwitch](https://github.com/BXXCAXCA/apiswitch). It runs a loopback-only, multi-provider AI
 gateway for DeepSeek Harness and keeps the provider/model routing controls that matter to Harness.
 
-Version: `0.1.0`
+Version: `0.1.1`
 
 ## What changed from APISwitch
 
@@ -16,6 +16,10 @@ Version: `0.1.0`
 - Kept provider instances, upstream models, unified models, auxiliary workflows, routing, budgets,
   logs, accounting, protocol conversion, and privacy settings.
 - Uses `%LOCALAPPDATA%\APISwitchDeepSeekHarness` by default, separate from desktop APISwitch data.
+- Ships a native DeepSeek Harness bundle. Open Harness **设置 → APISwitch** to use the full
+  APISwitch configuration UI inside Harness; **在新标签页打开** remains available as a fallback.
+- Configuration edits are written by the embedded UI directly to the plugin-managed SQLite database,
+  so provider/model/routing changes persist across Harness and gateway restarts.
 
 ## Architecture
 

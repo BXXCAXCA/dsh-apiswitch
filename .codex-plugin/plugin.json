@@ -1,6 +1,6 @@
 {
   "name": "apiswitch-deepseek-harness",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Run APISwitch as the local multi-provider gateway for DeepSeek Harness.",
   "author": {
     "name": "BXXCAXCA",
@@ -13,7 +13,7 @@
   "interface": {
     "displayName": "APISwitch for DeepSeek Harness",
     "shortDescription": "Route Harness across providers and models.",
-    "longDescription": "Starts a loopback-only APISwitch gateway for DeepSeek Harness, manages its dedicated local credential, and exposes provider, unified-model, fallback, auxiliary-model, budget, and log controls without generic client or Agent configuration pages.",
+    "longDescription": "Starts a loopback-only APISwitch gateway for DeepSeek Harness, embeds its complete configuration page in Harness Settings, manages its dedicated local credential, and exposes provider, unified-model, fallback, auxiliary-model, budget, and log controls without generic client or Agent configuration pages.",
     "developerName": "BXXCAXCA",
     "category": "Developer Tools",
     "capabilities": [

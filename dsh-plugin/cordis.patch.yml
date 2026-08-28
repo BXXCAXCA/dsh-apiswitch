@@ -1,0 +1,4 @@
+# Add the APISwitch configuration surface to the Web profile.
+- insert:
+    - id: apiswitch-deepseek-harness
+      name: apiswitch-deepseek-harness-dsh

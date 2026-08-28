@@ -23,6 +23,9 @@ New-Item -ItemType Directory -Force -Path $stageRoot | Out-Null
 foreach ($directory in @(".codex-plugin", "skills")) {
     Copy-Item -LiteralPath (Join-Path $pluginRoot $directory) -Destination $stageRoot -Recurse -Force
 }
+# The DeepSeek Harness native bundle is shipped alongside the standalone
+# plugin so installations receive the embedded Settings -> APISwitch page.
+Copy-Item -LiteralPath (Join-Path $pluginRoot "dsh-plugin") -Destination $stageRoot -Recurse -Force
 New-Item -ItemType Directory -Force -Path (Join-Path $stageRoot "scripts") | Out-Null
 foreach ($script in @("start-plugin.ps1", "stop-plugin.ps1", "connect-harness.ps1")) {
     Copy-Item -LiteralPath (Join-Path $pluginRoot "scripts\$script") -Destination (Join-Path $stageRoot "scripts") -Force
