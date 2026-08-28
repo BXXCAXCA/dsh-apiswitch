@@ -1,28 +1,12 @@
 /**
  * DeepSeek Harness host half for APISwitch.
  *
- * The gateway is a separate loopback process so it can also serve the
- * standalone APISwitch page.  Starting it here makes Settings -> APISwitch
- * immediately usable after Harness launches; start-plugin.ps1 is idempotent
- * and returns without spawning a second gateway when one is healthy.
+ * APISwitch remains an independently managed loopback process.  Keeping the
+ * host half side-effect free prevents Harness startup from unexpectedly
+ * installing Python dependencies; the bundled start-plugin.ps1 script is
+ * idempotent and is the supported gateway lifecycle entry point.
  */
-import { spawn } from "node:child_process";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
-
 const name = "apiswitch-deepseek-harness";
 const inject = [];
-
-function apply() {
-  if (process.platform !== "win32") return;
-  const pluginRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
-  const script = resolve(pluginRoot, "scripts", "start-plugin.ps1");
-  const child = spawn("powershell.exe", [
-    "-NoProfile",
-    "-ExecutionPolicy", "Bypass",
-    "-File", script
-  ], { detached: true, windowsHide: true, stdio: "ignore" });
-  child.unref();
-}
-
+function apply() {}
 export { apply, inject, name };
