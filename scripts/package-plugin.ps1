@@ -54,7 +54,15 @@ foreach ($file in @("README.md", "requirements-plugin.txt")) {
 }
 
 Get-ChildItem -LiteralPath $stageRoot -Recurse -Directory -Filter "__pycache__" | Remove-Item -Recurse -Force
-Get-ChildItem -LiteralPath $stageRoot -Recurse -File -Include "*.pyc", "*.pyo" | Remove-Item -Force
+# -Include is ignored for -LiteralPath lookups in Windows PowerShell 5.1, which
+# silently deleted every staged file; filter on the extension instead.
+Get-ChildItem -LiteralPath $stageRoot -Recurse -File |
+    Where-Object { $_.Extension -in ".pyc", ".pyo" } |
+    Remove-Item -Force
+$stagedFiles = @(Get-ChildItem -LiteralPath $stageRoot -Recurse -File)
+if ($stagedFiles.Count -eq 0) {
+    throw "Nothing was staged into $stageRoot; refusing to write an empty archive."
+}
 Compress-Archive -LiteralPath $stageRoot -DestinationPath $archivePath -CompressionLevel Optimal
 [pscustomobject]@{
     archive = $archivePath
