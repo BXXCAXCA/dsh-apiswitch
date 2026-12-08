@@ -1,6 +1,6 @@
 {
   "name": "apiswitch-deepseek-harness",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Run APISwitch as the local multi-provider gateway for DeepSeek Harness.",
   "author": {
     "name": "BXXCAXCA",

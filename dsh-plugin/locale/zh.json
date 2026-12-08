@@ -1,0 +1,26 @@
+{
+  "meta": {
+    "title": "APISwitch",
+    "description": "本机回环的多供应商网关：在 Harness 里管理供应商与模型，切换时不改 Harness 配置。"
+  },
+  "nav": "APISwitch",
+  "title": "APISwitch 网关",
+  "description": "供应商与模型在网关侧切换，Harness 始终只连一个 OpenAI 兼容端点。",
+  "running": "运行中",
+  "stopped": "未运行",
+  "unknown": "未探测",
+  "port": "端口",
+  "start": "启动网关",
+  "stop": "停止网关",
+  "restart": "重启网关",
+  "open": "在新标签页打开",
+  "copyBase": "复制 BASE_URL",
+  "workspace": "工作区路径",
+  "connect": "连接工作区",
+  "connecting": "连接中…",
+  "starting": "启动中…",
+  "stopping": "停止中…",
+  "models": "统一模型",
+  "rootHint": "未找到 APISwitch 安装目录，请在插件配置里填写 root。",
+  "error": "错误"
+}

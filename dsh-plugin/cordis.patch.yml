@@ -1,4 +1,13 @@
-# Add the APISwitch configuration surface to the Web profile.
+# APISwitch for DeepSeek Harness - bundle layer.
+#
+# The host half (lib/index.js) owns the gateway lifecycle and exposes
+# same-origin /api/apiswitch/* routes; the browser half (lib/client.js)
+# renders settings -> APISwitch and plugins -> APISwitch.
+#
+# Optional config (uncomment to change the defaults):
+#   port:      preferred gateway port, 0 means discover from runtime.json
+#   root:      APISwitch checkout that holds scripts/start-plugin.ps1
+#   autoStart: start the gateway when Harness starts (default false)
 - insert:
     - id: apiswitch-deepseek-harness
       name: apiswitch-deepseek-harness-dsh

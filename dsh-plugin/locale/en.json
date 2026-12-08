@@ -1,0 +1,26 @@
+{
+  "meta": {
+    "title": "APISwitch",
+    "description": "Loopback multi-provider gateway: manage providers and models inside Harness without reconfiguring Harness."
+  },
+  "nav": "APISwitch",
+  "title": "APISwitch gateway",
+  "description": "Providers and models switch behind the gateway; Harness keeps talking to one OpenAI-compatible endpoint.",
+  "running": "running",
+  "stopped": "stopped",
+  "unknown": "not probed",
+  "port": "port",
+  "start": "Start gateway",
+  "stop": "Stop gateway",
+  "restart": "Restart gateway",
+  "open": "Open in a new tab",
+  "copyBase": "Copy BASE_URL",
+  "workspace": "Workspace path",
+  "connect": "Connect workspace",
+  "connecting": "Connecting…",
+  "starting": "Starting…",
+  "stopping": "Stopping…",
+  "models": "Unified models",
+  "rootHint": "APISwitch installation not found; set root in the plugin config.",
+  "error": "Error"
+}

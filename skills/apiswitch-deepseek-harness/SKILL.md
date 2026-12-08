@@ -47,6 +47,15 @@ Run `scripts/stop-plugin.ps1` when the user asks to stop the gateway. The script
 recorded `python -m apiswitch` process and removes its runtime record; provider/model data and credentials
 remain in the plugin data directory.
 
+## Install the Harness bundle
+
+`dsh-plugin/` is a native DeepSeek Harness bundle (`apiswitch-deepseek-harness-dsh`, bundle patch
+`cordis.patch.yml`, `engines.dsh >=0.2.2-rc.1 <0.3.0-0`). Install it with
+`dsh plugin --profile <profile> add ./dsh-plugin` and restart Harness: **设置 → APISwitch** then shows
+whether the gateway runs, the port it actually listens on, start/stop controls, the workspace
+connection form, and the embedded console. When the bundle cannot locate this checkout, set `root`
+in its row config. `npm test` inside `dsh-plugin/` runs the bundle's own checks.
+
 ## Safety
 
 - Keep the service bound to `127.0.0.1`.

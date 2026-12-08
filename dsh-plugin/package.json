@@ -1,13 +1,50 @@
 {
   "name": "apiswitch-deepseek-harness-dsh",
-  "version": "0.1.1",
-  "private": true,
+  "version": "0.2.0",
+  "description": "APISwitch gateway for DeepSeek Harness: runs the loopback multi-provider gateway, serves its console inside Harness settings, and keeps provider/model switching behind one stable OpenAI-compatible endpoint.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
-    ".": "./lib/index.js",
+    ".": {
+      "default": "./lib/index.js"
+    },
     "./client": "./lib/client.js",
-    "./package.json": "./package.json"
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./icon": "./icon.svg",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "lib/index.js",
+    "lib/client.js",
+    "cordis.patch.yml",
+    "icon.svg",
+    "locale/*.json",
+    "README.md"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "dsh-bundle",
+    "deepseek-harness",
+    "apiswitch",
+    "gateway",
+    "provider-switching",
+    "model-switching"
+  ],
+  "license": "MIT",
+  "author": "BXXCAXCA",
+  "homepage": "https://github.com/BXXCAXCA/apiswitch-deepseek-harness",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/BXXCAXCA/apiswitch-deepseek-harness.git"
+  },
+  "bugs": {
+    "url": "https://github.com/BXXCAXCA/apiswitch-deepseek-harness/issues"
+  },
+  "engines": {
+    "dsh": ">=0.2.2-rc.1 <0.3.0-0",
+    "node": ">=20"
   },
   "dsh": {
     "bundle": {
@@ -16,17 +53,17 @@
     "client": {
       "platform": "web",
       "inject": [
-        "@deepseek-ai/dsh-client-runtime",
-        "@deepseek-ai/dsh-client-ui-settings",
-        "@deepseek-ai/dsh-client-locale"
+        "slots"
       ]
+    },
+    "compatibility": {
+      "dshReleases": {
+        "0.2.2-rc.5": "verified"
+      },
+      "note": "Host half uses ctx.webServer.register and ctx.effect; client half uses the slots and locale services. Both are optional-tolerant: without webServer the panel still shows a static explanation, and without a running gateway the panel reports it instead of failing to load."
     }
   },
-  "peerDependencies": {
-    "@deepseek-ai/cordis": "^4.0.1",
-    "@deepseek-ai/dsh-client-locale": "^0.1.0-rc.8",
-    "@deepseek-ai/dsh-client-runtime": "^0.1.0-rc.8",
-    "@deepseek-ai/dsh-client-ui-settings": "^0.1.0-rc.8",
-    "react": "^18.2.0"
+  "scripts": {
+    "test": "node --test"
   }
 }
