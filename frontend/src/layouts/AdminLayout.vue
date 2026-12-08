@@ -11,7 +11,7 @@
       @update:collapsed="saveCollapsed"
     >
       <div class="brand-row">
-        <span class="brand">APISwitch Harness</span>
+        <span class="brand"><strong>APISwitch</strong><em>Harness</em></span>
         <n-button quaternary circle size="small" title="隐藏侧边栏" aria-label="隐藏侧边栏" @click="collapsed=true">«</n-button>
       </div>
       <n-menu :value="route.path" :options="menuOptions" @update:value="navigate" />
@@ -38,8 +38,10 @@ onMounted(()=>{if(window.matchMedia('(max-width:700px)').matches)collapsed.value
 </script>
 
 <style scoped>
-.brand-row{height:96px;display:flex;align-items:center;justify-content:space-between;padding:0 18px 0 22px;box-sizing:border-box}
-.brand{font-size:28px;font-weight:700;white-space:nowrap}
+.brand-row{height:88px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 12px 0 20px;box-sizing:border-box}
+.brand{display:flex;flex-direction:column;line-height:1.15;min-width:0;overflow:hidden}
+.brand strong{font-size:19px;font-weight:700;white-space:nowrap;letter-spacing:.2px}
+.brand em{font-size:11px;font-style:normal;font-weight:600;letter-spacing:2.4px;text-transform:uppercase;color:#8a949e;white-space:nowrap}
 .main-shell{min-width:0;flex:1;height:100vh;overflow:hidden;background:#f5f7f9}
 .content{height:100%;overflow-y:auto;padding:24px 30px 40px;box-sizing:border-box}
 @media (max-width:700px){.content{padding:16px 12px 28px}}

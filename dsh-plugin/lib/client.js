@@ -369,7 +369,9 @@ window.__ModuleLoader__.load({
               running ? t('action.restart') : t('action.start')
             ),
             running ? h('button', { style: STYLE.button, onClick: stop, disabled: Boolean(busy) }, t('action.stop')) : null,
-            running ? h('button', { style: STYLE.button, onClick: () => window.open(status.webUrl, '_blank', 'noopener') }, t('action.open')) : null
+            running && status.consoleReady
+              ? h('button', { style: STYLE.button, onClick: () => window.open(status.webUrl, '_blank', 'noopener') }, t('action.open'))
+              : null
           ),
           h('p', { style: STYLE.subtitle }, t('subtitle')),
           busyLabel ? h('div', { style: STYLE.meta }, busyLabel) : null,
