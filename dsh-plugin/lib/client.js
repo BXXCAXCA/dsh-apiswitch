@@ -51,6 +51,7 @@ window.__ModuleLoader__.load({
       'models.empty': '网关运行后这里会列出可切换的统一模型。',
       'models.more': '还有 {n} 个',
       'frame.title': '网关控制台',
+      'frame.missing': '网关正在运行，但没有找到控制台构建产物（frontend/dist）。请在 frontend/ 目录执行 "npm ci && npm run build"，或直接使用打包好的发行版。',
       'error': '出错'
     }
     const EN = {
@@ -82,6 +83,8 @@ window.__ModuleLoader__.load({
       'models.empty': 'Once the gateway runs, the switchable unified models appear here.',
       'models.more': '{n} more',
       'frame.title': 'Gateway console',
+      'frame.missing':
+        'The gateway is running, but no console build was found (frontend/dist). Run "npm ci && npm run build" in frontend/, or use the packaged release.',
       'error': 'Error'
     }
 
@@ -413,7 +416,7 @@ window.__ModuleLoader__.load({
                 models.length > 24 ? h('span', { style: STYLE.tag }, t('models.more').replace('{n}', String(models.length - 24))) : null
               )
         ),
-        running && status.webUrl
+        running && status.webUrl && status.consoleReady
           ? h('iframe', {
               key: status.webUrl,
               src: status.webUrl,
@@ -421,7 +424,9 @@ window.__ModuleLoader__.load({
               style: STYLE.frame,
               allow: 'clipboard-write'
             })
-          : null
+          : running && status.webUrl
+            ? h('p', { style: STYLE.warn }, t('frame.missing'))
+            : null
       )
     }
 

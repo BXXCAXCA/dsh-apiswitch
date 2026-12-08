@@ -44,7 +44,10 @@ function dataRoot(config) {
 
 function readJsonFile(file) {
   try {
-    return JSON.parse(fs.readFileSync(file, 'utf8'))
+    // PowerShell's `Set-Content -Encoding utf8` writes a BOM on Windows PowerShell 5.1,
+    // which JSON.parse rejects. Strip it so the runtime record is readable either way.
+    const text = fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
+    return JSON.parse(text)
   } catch {
     return null
   }
@@ -97,6 +100,19 @@ async function probe(port) {
   }
 }
 
+/** Does the gateway serve a built console? A source checkout without frontend/dist does not. */
+async function probeConsole(port) {
+  try {
+    const response = await fetch('http://127.0.0.1:' + port + '/ui/', {
+      redirect: 'follow',
+      signal: AbortSignal.timeout(HEALTH_TIMEOUT_MS)
+    })
+    return response.ok
+  } catch {
+    return false
+  }
+}
+
 /** Current gateway state. Never throws: a missing gateway is simply "not running". */
 async function snapshot(config) {
   const runtime = readJsonFile(path.join(dataRoot(config), 'runtime.json'))
@@ -117,6 +133,7 @@ async function snapshot(config) {
     }
   }
   const running = Boolean(health)
+  const consoleReady = running ? await probeConsole(port) : false
   const knownPort = running ? port : (runtime && Number.isInteger(runtime.port) ? runtime.port : 0)
   return {
     ok: true,
@@ -124,6 +141,7 @@ async function snapshot(config) {
     port: knownPort,
     webUrl: running ? 'http://127.0.0.1:' + port + '/ui/' : '',
     baseUrl: running ? 'http://127.0.0.1:' + port + '/v1' : '',
+    consoleReady,
     version: health && typeof health.version === 'string' ? health.version : '',
     pluginRoot: pluginRoot || '',
     dataRoot: dataRoot(config),
@@ -177,6 +195,14 @@ function runPowerShell(script, args, timeoutMs) {
     })
     child.on('error', (error) => {
       finish({ ok: false, code: 'spawn-failed', message: String(error && error.message ? error.message : error) })
+    })
+    // The gateway script starts a detached Python process. That grandchild can keep the stdio
+    // handles of this powershell alive, so 'close' may never fire even though the script is done.
+    // Settle on 'exit' (plus a short drain) and let 'close' finish earlier when it can.
+    child.on('exit', (code) => {
+      setTimeout(() => {
+        finish({ ok: code === 0, code: code === 0 ? 'ok' : 'exit-' + code, stdout: stdout, stderr: stderr, pid: child.pid })
+      }, 250)
     })
     child.on('close', (code) => {
       finish({ ok: code === 0, code: code === 0 ? 'ok' : 'exit-' + code, stdout: stdout, stderr: stderr, pid: child.pid })

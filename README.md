@@ -48,14 +48,18 @@ DeepSeek / GLM / Qwen / compatible providers
 ## Run from source
 
 Requirements: Windows PowerShell and Python 3.11+. Node.js/npm is needed only when starting from a
-source checkout without a prebuilt `frontend/dist` directory.
+source checkout without a prebuilt `frontend/dist` directory. Without npm the gateway still starts and
+serves its API for Harness; only the embedded console is skipped, and the DSH panel tells you how to
+build it.
 
 ```powershell
 .\scripts\start-plugin.ps1
 ```
 
 The command returns JSON with the local management UI and gateway addresses. The plaintext Harness
-key is not printed.
+key is not printed. `console_ready` tells you whether `frontend/dist` was available, and
+`APISWITCH_PIP_INDEX_URL` points first-run dependency installation at a reachable PyPI mirror when
+pypi.org is slow or blocked.
 
 Connect a workspace:
 

@@ -23,7 +23,10 @@ $lines = if (Test-Path -LiteralPath $envPath) { @(Get-Content -LiteralPath $envP
 $lines = @($lines | Where-Object { $_ -notmatch '^\s*DEEPSEEK_(BASE_URL|API_KEY)\s*=' })
 $lines += "DEEPSEEK_BASE_URL=http://127.0.0.1:$($runtime.port)/v1"
 $lines += "DEEPSEEK_API_KEY=$apiKey"
-Set-Content -LiteralPath $envPath -Value $lines -Encoding utf8
+# Windows PowerShell 5.1 writes a BOM for -Encoding utf8, which would glue it onto the first
+# key of an existing .env file; write UTF-8 without BOM instead.
+$body = ($lines -join [Environment]::NewLine) + [Environment]::NewLine
+[IO.File]::WriteAllText($envPath, $body, (New-Object Text.UTF8Encoding($false)))
 [pscustomobject]@{
     status = "connected"
     workspace = $workspacePath

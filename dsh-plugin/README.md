@@ -83,7 +83,8 @@ Data lives in `%LOCALAPPDATA%\APISwitchDeepSeekHarness` (`runtime.json`,
 ## How switching works
 
 1. `Start gateway` launches APISwitch on loopback and reports its real port.
-2. In the embedded console you add providers and pin unified model names
+2. In the embedded console you add providers and pin unified model names (if the checkout has no
+   built `frontend/dist` and npm is unavailable, the panel says so instead of showing a blank frame)
    (e.g. `gpt-4o-mini` stays `gpt-4o-mini` whichever upstream serves it).
 3. `Connect a workspace` writes `DEEPSEEK_BASE_URL=http://127.0.0.1:<port>/v1`
    and `DEEPSEEK_API_KEY` into that workspace's `.env`.

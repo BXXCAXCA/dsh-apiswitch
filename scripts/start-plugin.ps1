@@ -76,6 +76,7 @@ if (Test-Path -LiteralPath $runtimePath) {
             api_key_file = $tokenPath
             process_id = $existing.process_id
             port = [int]$existing.port
+            console_ready = (Test-Path -LiteralPath $frontendIndex)
         } | ConvertTo-Json
         exit 0
     }
@@ -95,24 +96,42 @@ if ($UseCurrentPython) {
         (Get-Content -Raw -LiteralPath $dependencyMarker).Trim()
     } else { "" }
     if ($requirementsHash -ne $installedHash) {
-        & $venvPython -m pip install --disable-pip-version-check -r $requirementsPath
-        if ($LASTEXITCODE -ne 0) { throw "Failed to install APISwitch plugin dependencies." }
+        # Slow or blocked PyPI mirrors are the most common first-run failure. APISWITCH_PIP_INDEX_URL
+        # (or a configured pip index) lets a mirror take over without editing the script.
+        $pipArgs = @("-m", "pip", "install", "--disable-pip-version-check", "-r", $requirementsPath)
+        if ($env:APISWITCH_PIP_INDEX_URL) {
+            $pipArgs += @("--index-url", $env:APISWITCH_PIP_INDEX_URL)
+        }
+        & $venvPython @pipArgs
+        if ($LASTEXITCODE -ne 0) {
+            Write-Warning "Dependency installation failed. Retrying once with a longer index timeout..."
+            & $venvPython @pipArgs --timeout 60 --retries 5
+        }
+        if ($LASTEXITCODE -ne 0) {
+            throw "Failed to install APISwitch plugin dependencies. Set APISWITCH_PIP_INDEX_URL to a reachable PyPI mirror and retry."
+        }
         Set-Content -LiteralPath $dependencyMarker -Value $requirementsHash -Encoding ascii
     }
 }
 
-if ($RebuildFrontend -or -not (Test-Path -LiteralPath $frontendIndex)) {
-    $npm = (Get-Command npm -ErrorAction Stop).Source
-    Push-Location $frontendDir
-    try {
-        if (-not (Test-Path -LiteralPath (Join-Path $frontendDir "node_modules"))) {
-            & $npm ci
-            if ($LASTEXITCODE -ne 0) { throw "Frontend dependency installation failed." }
+$consoleReady = Test-Path -LiteralPath $frontendIndex
+if ($RebuildFrontend -or -not $consoleReady) {
+    $npm = Get-Command npm -ErrorAction SilentlyContinue
+    if (-not $npm) {
+        Write-Warning "npm was not found on PATH, so the APISwitch console (frontend/dist) was not built. The gateway still starts and serves its API; run npm ci && npm run build in frontend/ to get the embedded console."
+    } else {
+        Push-Location $frontendDir
+        try {
+            if (-not (Test-Path -LiteralPath (Join-Path $frontendDir "node_modules"))) {
+                & $npm.Source ci
+                if ($LASTEXITCODE -ne 0) { throw "Frontend dependency installation failed." }
+            }
+            & $npm.Source run build
+            if ($LASTEXITCODE -ne 0) { throw "Frontend build failed." }
+        } finally {
+            Pop-Location
         }
-        & $npm run build
-        if ($LASTEXITCODE -ne 0) { throw "Frontend build failed." }
-    } finally {
-        Pop-Location
+        $consoleReady = Test-Path -LiteralPath $frontendIndex
     }
 }
 
@@ -178,7 +197,8 @@ if (-not $ready) {
     port = $selectedPort
     started_at = [DateTimeOffset]::Now.ToString("o")
     plugin_root = $pluginRoot
-} | ConvertTo-Json | Set-Content -LiteralPath $runtimePath -Encoding utf8
+    console_ready = $consoleReady
+} | ConvertTo-Json | ForEach-Object { [IO.File]::WriteAllText($runtimePath, $_, (New-Object Text.UTF8Encoding($false))) }
 
 [pscustomobject]@{
     status = "started"
@@ -187,4 +207,5 @@ if (-not $ready) {
     api_key_file = $tokenPath
     process_id = $process.Id
     port = $selectedPort
+    console_ready = $consoleReady
 } | ConvertTo-Json

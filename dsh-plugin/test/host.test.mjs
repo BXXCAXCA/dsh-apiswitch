@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict'
+import fs from 'node:fs'
+import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -120,6 +122,31 @@ test('connect refuses a request without a workspace', async () => {
   })
   assert.equal(res.statusCode, 400)
   assert.deepEqual(JSON.parse(res.body), { ok: false, error: 'workspace-required' })
+})
+
+test('status reads a runtime record written with a UTF-8 BOM', async () => {
+  // Windows PowerShell 5.1 writes `Set-Content -Encoding utf8` with a BOM; JSON.parse rejects it,
+  // which used to make a running gateway look stopped.
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'apiswitch-bom-'))
+  try {
+    fs.writeFileSync(path.join(dataDir, 'runtime.json'), '\uFEFF{"port":6555,"process_id":1,"plugin_root":"' + pluginRoot.replace(/\\/g, '\\\\') + '"}', 'utf8')
+    const { ctx, routes } = fakeContext()
+    host.apply(ctx, { root: pluginRoot, dataDir })
+    const res = await invoke(routes.get('/api/apiswitch/status').handler)
+    const body = JSON.parse(res.body)
+    assert.equal(body.port, 6555)
+    assert.equal(body.running, false)
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true })
+  }
+})
+
+test('status reports whether the console build exists', async () => {
+  const { ctx, routes } = fakeContext()
+  host.apply(ctx, { root: pluginRoot })
+  const res = await invoke(routes.get('/api/apiswitch/status').handler)
+  const body = JSON.parse(res.body)
+  assert.equal(typeof body.consoleReady, 'boolean')
 })
 
 test('models reports an idle gateway instead of failing', async () => {

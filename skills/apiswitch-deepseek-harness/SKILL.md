@@ -29,6 +29,12 @@ directory two levels above this skill directory. Run PowerShell scripts from `<p
 The first source checkout start may create a private virtual environment and build the frontend.
 Report missing Python 3.11+ or Node.js/npm prerequisites clearly.
 
+- If dependency installation times out against PyPI, set `APISWITCH_PIP_INDEX_URL` to a reachable
+  mirror (for example `https://mirrors.aliyun.com/pypi/simple/`) and start again, instead of editing
+  the script.
+- `console_ready` in the returned JSON is `false` when `frontend/dist` was never built. The gateway
+  still serves its API; only the embedded console is missing.
+
 ## Connect a workspace
 
 Only connect a workspace when the user asks to use APISwitch with DeepSeek Harness or authorizes
