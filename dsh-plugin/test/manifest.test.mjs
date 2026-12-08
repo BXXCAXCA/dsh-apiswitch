@@ -19,7 +19,7 @@ test('patch inserts exactly this package and the host half answers to the same i
   const host = await import(pathToFileURL(path.join(root, pkg.main)).href)
   assert.equal(host.name, 'apiswitch-deepseek-harness')
   assert.equal(typeof host.apply, 'function')
-  assert.ok(Array.isArray(host.inject) && host.inject.includes('webServer'))
+  assert.deepEqual(Array.from(host.inject), ['llm'])
 })
 
 test('every declared entry point ships', () => {

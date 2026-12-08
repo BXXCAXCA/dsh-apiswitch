@@ -1,70 +1,79 @@
 ---
 name: apiswitch-deepseek-harness
-description: Start and manage the local APISwitch gateway used by DeepSeek Harness, connect a workspace through its .env file, and open the provider/model routing UI. Use when the user asks to run DeepSeek Harness through APISwitch, switch or combine Harness model providers, inspect routing failures, or stop the local Harness gateway.
+description: Configure APISwitch inside DeepSeek Harness so many upstream providers and models sit behind one stable provider id, switch or fail over providers without touching workspaces, and inspect routing health and call logs. Use when the user asks to run Harness through APISwitch, combine several model providers, rename or fail over Harness models, diagnose why a Harness model call failed, or install the APISwitch Harness bundle.
 ---
 
 # APISwitch for DeepSeek Harness
 
-Use the scripts in this plugin to run APISwitch as a loopback-only model gateway for DeepSeek
-Harness. The plugin owns one local gateway credential, so there is no client-management or generic
-Agent-configuration workflow.
+APISwitch is a native DeepSeek Harness bundle. It registers one model route (`apiswitch`) and
+decides, inside the harness process, which real provider and model answers. Switching a provider is
+a configuration change in the panel — never a workspace edit, never a harness restart. There is no
+Python process and no sidecar; the optional loopback OpenAI endpoint is served by the same host half.
 
-## Resolve the plugin root
+Scope: provider/model switching only. There is no protocol conversion beyond OpenAI Chat
+Completions, and no image supplementation (image blocks become a text placeholder).
 
-This skill lives at `skills/apiswitch-deepseek-harness/SKILL.md`. Resolve the plugin root as the
-directory two levels above this skill directory. Run PowerShell scripts from `<plugin-root>/scripts`.
+## Install or upgrade
 
-## Start and inspect
+```bash
+dsh plugin --profile <profile> add ./dsh-plugin
+dsh --profile <profile> --dump-config | grep -A3 apiswitch
+```
 
-1. Run `scripts/start-plugin.ps1`. It is idempotent and returns JSON containing `web_url`,
-   `openai_base_url`, `api_key_file`, `process_id`, and `port`.
-2. Show `web_url` as a clickable Markdown link. Do not open a browser unless the user explicitly
-   asks.
-3. Never print or quote the contents of `api_key_file`. It is a local secret consumed by the
-   connection script.
-4. In the Web UI, configure providers, upstream models, unified models, auxiliary models, routing,
-   budgets, logs, accounting, and settings. Client management and generic Agent configuration are
-   intentionally absent.
+Restart the harness afterwards; the panel appears at **设置 → APISwitch** and **插件 → APISwitch**.
+Remove with `dsh plugin --profile <profile> remove apiswitch-deepseek-harness-dsh`. The native
+bundle needs no checkout on disk; use the row's `config.home` only when the data directory must
+live somewhere other than the default.
 
-The first source checkout start may create a private virtual environment and build the frontend.
-Report missing Python 3.11+ or Node.js/npm prerequisites clearly.
+## Where state lives
 
-- If dependency installation times out against PyPI, set `APISWITCH_PIP_INDEX_URL` to a reachable
-  mirror (for example `https://mirrors.aliyun.com/pypi/simple/`) and start again, instead of editing
-  the script.
-- `console_ready` in the returned JSON is `false` when `frontend/dist` was never built. The gateway
-  still serves its API; only the embedded console is missing.
+`$APISWITCH_HOME/config.json` (or `$APISWITCH_DATA_DIR`), else `$DSH_HOME/apiswitch/config.json`,
+else `%LOCALAPPDATA%\APISwitchDeepSeekHarness\native\config.json`; the call log is
+`requests.jsonl` beside it. Never print an API key: the browser API only exposes `hasApiKey`.
 
-## Connect a workspace
+## Configure
 
-Only connect a workspace when the user asks to use APISwitch with DeepSeek Harness or authorizes
-configuration of that workspace.
+In the panel:
 
-1. Run `scripts/connect-harness.ps1 -Workspace <absolute-workspace-path>`.
-2. State that the script updates only `DEEPSEEK_BASE_URL` and `DEEPSEEK_API_KEY` in the workspace's
-   untracked `.env` file, preserving other lines.
-3. If the separate `deepseek-harness` plugin is available, follow its skill for `doctor`, starting a
-   visible session, waiting, and independently reviewing changes. APISwitch supplies the model
-   endpoint; it does not replace Harness session control.
+1. **供应商** — id, label, base URL, API key or `apiKeyEnv`, extra headers, timeout, models.
+   **获取模型** reads the endpoint's `/v1/models`; **探测** does the same for an unsaved draft.
+2. **统一模型** — the model id Harness sees, plus ordered `provider/model` candidates, strategy
+   `priority` (failover) or `round-robin`, optional context window and max output tokens.
+3. **日志** — model, chosen provider, upstream model, latency, tokens, error.
 
-## Stop
+With no unified model the route still lists every enabled upstream model as `<provider>/<model>`.
 
-Run `scripts/stop-plugin.ps1` when the user asks to stop the gateway. The script only terminates the
-recorded `python -m apiswitch` process and removes its runtime record; provider/model data and credentials
-remain in the plugin data directory.
+## Inspect routing
 
-## Install the Harness bundle
+Routes are exact paths on the harness web server; reads need no body, writes require JSON and a
+same-origin request (a loopback `curl` without browser headers is accepted):
 
-`dsh-plugin/` is a native DeepSeek Harness bundle (`apiswitch-deepseek-harness-dsh`, bundle patch
-`cordis.patch.yml`, `engines.dsh >=0.2.2-rc.1 <0.3.0-0`). Install it with
-`dsh plugin --profile <profile> add ./dsh-plugin` and restart Harness: **设置 → APISwitch** then shows
-whether the gateway runs, the port it actually listens on, start/stop controls, the workspace
-connection form, and the embedded console. When the bundle cannot locate this checkout, set `root`
-in its row config. `npm test` inside `dsh-plugin/` runs the bundle's own checks.
+| Method | Path | Purpose |
+| --- | --- | --- |
+| GET | `/api/apiswitch/state` | configuration (redacted), catalog, cooldown/failure health, totals, endpoint |
+| PUT | `/api/apiswitch/config` | replace the configuration; empty `apiKey`/`headers` keep saved values |
+| GET | `/api/apiswitch/logs?limit=200` | recent calls, newest first, plus a summary |
+| POST | `/api/apiswitch/discover` | `{ providerId }` → that provider's models |
+| POST | `/api/apiswitch/probe` | `{ provider }` → models of an unsaved draft |
+
+A degraded upstream shows as a cooling candidate in `health` with its failure count and remaining
+cooldown. A model call failing in Harness with `AUTH`, `RATE_LIMIT`, `TIMEOUT` or `TRANSPORT`
+points at the candidate that answered last — check `/api/apiswitch/logs` first.
+
+## Loopback endpoint
+
+When `gateway.enabled` is true the host binds `127.0.0.1` and serves `/health`,
+`/v1/models` and `/v1/chat/completions`; with `gateway.token` set, `/v1` requires
+`Authorization: Bearer <token>`. This is optional: Harness reaches the same routing in-process.
+
+## Legacy Python gateway
+
+`backend/`, `frontend/` and `scripts/*.ps1` belong to the standalone desktop gateway from earlier
+releases. A bundle installation must not start them; they are not used by version 1.0.0.
 
 ## Safety
 
-- Keep the service bound to `127.0.0.1`.
-- Do not reveal the Harness gateway key in chat or logs.
-- Do not modify provider credentials unless the user asks.
-- Do not delete the plugin data directory as part of a normal stop.
+- Keep every listener on `127.0.0.1`.
+- Never reveal provider keys, headers, or `gateway.token` in chat or logs.
+- Do not change provider credentials or delete the data directory unless the user asks.
+- Failover is decided before the first token; do not promise mid-answer recovery.

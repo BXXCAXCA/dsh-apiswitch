@@ -1,159 +1,211 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import os from 'node:os'
-import path from 'node:path'
 import test from 'node:test'
-import { fileURLToPath, pathToFileURL } from 'node:url'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import path from 'node:path'
+import { apply, name, inject } from '../lib/index.js'
 
-const here = path.dirname(fileURLToPath(import.meta.url))
-const pluginRoot = path.dirname(path.dirname(here))
-const host = await import(pathToFileURL(path.join(here, '..', 'lib', 'index.js')).href)
-
-/** Minimal stand-in for the Harness ctx: routes are captured, nothing listens. */
+/** A plugin context with just the services the host half uses. */
 function fakeContext() {
   const routes = new Map()
   const disposers = []
-  const ctx = {
+  const adapters = []
+  const webCtx = {
     effect(fn) {
       const dispose = fn()
-      disposers.push(typeof dispose === 'function' ? dispose : () => {})
-      return () => {}
+      if (typeof dispose === 'function') disposers.push(dispose)
+      return dispose
     },
     webServer: {
       register(route) {
         routes.set(route.path, route)
-        return () => {
-          routes.delete(route.path)
-        }
+        return () => routes.delete(route.path)
+      }
+    }
+  }
+  const ctx = {
+    effect(fn) {
+      const dispose = fn()
+      if (typeof dispose === 'function') disposers.push(dispose)
+      return dispose
+    },
+    llm: {
+      registerAdapter(providers, adapter) {
+        adapters.push({ providers, adapter })
+        return { dispose() {} }
       }
     },
-    get() {
-      return undefined
+    inject(services, callback) {
+      if (services.includes('webServer')) callback(webCtx)
     }
   }
-  return { ctx, routes, disposers }
+  return { ctx, routes, adapters, disposeAll: () => { for (const dispose of disposers.splice(0)) dispose() } }
 }
 
-/** Minimal req/res pair so handlers run exactly as the web server calls them. */
-function invoke(handler, { method = 'GET', headers = {}, body = '' } = {}) {
-  const req = { method, headers, on() {}, destroy() {} }
-  const chunks = []
-  const res = {
-    statusCode: 0,
-    headers: {},
-    body: '',
-    setHeader(name, value) {
-      this.headers[String(name).toLowerCase()] = value
-    },
-    end(payload) {
-      if (typeof payload === 'string') this.body = payload
-      this.headers.done = true
+function invoke(route, { method = 'GET', url = '/', headers = {}, body } = {}) {
+  return new Promise((resolve, reject) => {
+    const listeners = new Map()
+    const req = {
+      method,
+      url,
+      headers,
+      on(event, listener) {
+        listeners.set(event, listener)
+        return req
+      },
+      destroy() {}
     }
-  }
-  if (body) req.on = (event, listener) => {
-    if (event === 'data') listener(Buffer.from(body))
-    if (event === 'end') listener()
-    return req
-  }
-  return Promise.resolve(handler(req, res)).then(() => res)
+    const res = {
+      statusCode: 0,
+      headers: {},
+      body: '',
+      headersSent: false,
+      setHeader(key, value) {
+        this.headers[key] = value
+      },
+      writeHead(status, headers) {
+        this.statusCode = status
+        Object.assign(this.headers, headers)
+        this.headersSent = true
+      },
+      end(chunk) {
+        if (chunk !== undefined) this.body += chunk
+        resolve({ status: this.statusCode, headers: this.headers, body: this.body })
+      }
+    }
+    Promise.resolve(route.handler(req, res)).catch(reject)
+    const end = listeners.get('end')
+    const data = listeners.get('data')
+    if (body !== undefined && data !== undefined) data(Buffer.from(body))
+    if (end !== undefined) end()
+  })
 }
 
-test('host half registers the five gateway routes', () => {
-  const { ctx, routes } = fakeContext()
-  host.apply(ctx, { root: pluginRoot })
-  assert.deepEqual(
-    [...routes.keys()].sort(),
-    [
-      '/api/apiswitch/connect',
-      '/api/apiswitch/models',
-      '/api/apiswitch/start',
-      '/api/apiswitch/status',
-      '/api/apiswitch/stop'
-    ]
-  )
-  for (const route of routes.values()) assert.equal(route.kind, 'exact')
-})
-
-test('status answers JSON without a running gateway and reports the installation', async () => {
-  const { ctx, routes } = fakeContext()
-  host.apply(ctx, { root: pluginRoot })
-  const res = await invoke(routes.get('/api/apiswitch/status').handler)
-  assert.equal(res.statusCode, 200)
-  assert.match(res.headers['content-type'], /application\/json/)
-  const body = JSON.parse(res.body)
-  assert.equal(body.ok, true)
-  assert.equal(typeof body.running, 'boolean')
-  assert.equal(typeof body.port, 'number')
-  assert.equal(body.pluginRoot, pluginRoot)
-  assert.equal(typeof body.dataRoot, 'string')
-  assert.equal(body.hasToken, false || body.hasToken)
-})
-
-test('start rejects non-POST, cross-origin, and non-JSON bodies', async () => {
-  const { ctx, routes } = fakeContext()
-  host.apply(ctx, { root: pluginRoot })
-  const handler = routes.get('/api/apiswitch/start').handler
-
-  const wrongMethod = await invoke(handler, { method: 'GET' })
-  assert.equal(wrongMethod.statusCode, 405)
-
-  const crossOrigin = await invoke(handler, {
-    method: 'POST',
-    headers: { 'sec-fetch-site': 'cross-site', 'content-type': 'application/json' },
-    body: '{}'
-  })
-  assert.equal(crossOrigin.statusCode, 403)
-
-  const wrongType = await invoke(handler, {
-    method: 'POST',
-    headers: { 'content-type': 'text/plain' },
-    body: '{}'
-  })
-  assert.equal(wrongType.statusCode, 415)
-})
-
-test('connect refuses a request without a workspace', async () => {
-  const { ctx, routes } = fakeContext()
-  host.apply(ctx, { root: pluginRoot })
-  const res = await invoke(routes.get('/api/apiswitch/connect').handler, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: '{}'
-  })
-  assert.equal(res.statusCode, 400)
-  assert.deepEqual(JSON.parse(res.body), { ok: false, error: 'workspace-required' })
-})
-
-test('status reads a runtime record written with a UTF-8 BOM', async () => {
-  // Windows PowerShell 5.1 writes `Set-Content -Encoding utf8` with a BOM; JSON.parse rejects it,
-  // which used to make a running gateway look stopped.
-  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'apiswitch-bom-'))
+async function withPlugin(run, config = {}) {
+  const home = await mkdtemp(path.join(tmpdir(), 'apiswitch-host-'))
+  const { ctx, routes, adapters, disposeAll } = fakeContext()
+  const info = await apply(ctx, { home, ...config })
   try {
-    fs.writeFileSync(path.join(dataDir, 'runtime.json'), '\uFEFF{"port":6555,"process_id":1,"plugin_root":"' + pluginRoot.replace(/\\/g, '\\\\') + '"}', 'utf8')
-    const { ctx, routes } = fakeContext()
-    host.apply(ctx, { root: pluginRoot, dataDir })
-    const res = await invoke(routes.get('/api/apiswitch/status').handler)
-    const body = JSON.parse(res.body)
-    assert.equal(body.port, 6555)
-    assert.equal(body.running, false)
+    await run({ routes, adapters, info, home })
   } finally {
-    fs.rmSync(dataDir, { recursive: true, force: true })
+    disposeAll()
+    await rm(home, { recursive: true, force: true })
   }
+}
+
+test('the host declares the model service and a stable name', () => {
+  assert.equal(name, 'apiswitch-deepseek-harness')
+  assert.deepEqual(Array.from(inject), ['llm'])
 })
 
-test('status reports whether the console build exists', async () => {
-  const { ctx, routes } = fakeContext()
-  host.apply(ctx, { root: pluginRoot })
-  const res = await invoke(routes.get('/api/apiswitch/status').handler)
-  const body = JSON.parse(res.body)
-  assert.equal(typeof body.consoleReady, 'boolean')
+test('apply registers one route with the model service', async () => {
+  await withPlugin(async ({ adapters }) => {
+    assert.equal(adapters.length, 1)
+    assert.deepEqual(Array.from(adapters[0].providers), ['apiswitch'])
+    const info = await adapters[0].adapter.providerInfo('apiswitch')
+    assert.deepEqual(info, { id: 'apiswitch', name: 'APISwitch' })
+    assert.deepEqual(await adapters[0].adapter.listModels('apiswitch'), [])
+  })
 })
 
-test('models reports an idle gateway instead of failing', async () => {
-  const { ctx, routes } = fakeContext()
-  host.apply(ctx, { root: pluginRoot })
-  const res = await invoke(routes.get('/api/apiswitch/models').handler)
-  assert.equal(res.statusCode, 200)
-  const body = JSON.parse(res.body)
-  assert.equal(Array.isArray(body.models), true)
+test('apply registers the panel API on the web server', async () => {
+  await withPlugin(async ({ routes }) => {
+    assert.deepEqual([...routes.keys()].sort(), [
+      '/api/apiswitch/config',
+      '/api/apiswitch/discover',
+      '/api/apiswitch/logs',
+      '/api/apiswitch/probe',
+      '/api/apiswitch/state'
+    ])
+    assert.equal(routes.get('/api/apiswitch/state').kind, 'exact')
+  })
+})
+
+test('state answers with the config, the catalog and the loopback address', async () => {
+  await withPlugin(async ({ routes }) => {
+    const response = await invoke(routes.get('/api/apiswitch/state'))
+    assert.equal(response.status, 200)
+    const body = JSON.parse(response.body)
+    assert.equal(body.ok, true)
+    assert.equal(body.config.providerId, 'apiswitch')
+    assert.deepEqual(body.catalog, [])
+    assert.equal(body.gateway.running, true)
+    assert.equal(body.gateway.host, '127.0.0.1')
+    assert.ok(body.gateway.port > 0)
+    assert.equal(body.gateway.baseUrl, 'http://127.0.0.1:' + body.gateway.port + '/v1')
+  })
+})
+
+test('a saved configuration reaches the next request and keeps secrets', async () => {
+  await withPlugin(async ({ routes }) => {
+    const saved = await invoke(routes.get('/api/apiswitch/config'), {
+      method: 'PUT',
+      url: '/api/apiswitch/config',
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+      body: JSON.stringify({
+        providerId: 'apiswitch',
+        providers: [
+          {
+            id: 'up',
+            baseUrl: 'https://example.invalid/v1',
+            apiKey: 'sk-secret',
+            models: [{ id: 'alpha' }]
+          }
+        ],
+        unifiedModels: [{ id: 'unified/one', candidates: [{ provider: 'up', model: 'alpha' }] }]
+      })
+    })
+    assert.equal(saved.status, 200)
+    const body = JSON.parse(saved.body)
+    assert.equal(body.ok, true)
+    assert.equal(body.config.providers[0].hasApiKey, true)
+    assert.equal(body.config.providers[0].apiKey, undefined)
+    assert.deepEqual(body.catalog.map((entry) => entry.id), ['unified/one'])
+
+    // A client that sends the redacted document back must not erase the key.
+    const again = await invoke(routes.get('/api/apiswitch/config'), {
+      method: 'PUT',
+      url: '/api/apiswitch/config',
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+      body: JSON.stringify(JSON.parse(saved.body).config)
+    })
+    assert.equal(again.status, 200)
+
+    const state = JSON.parse((await invoke(routes.get('/api/apiswitch/state'))).body)
+    assert.equal(state.config.providers[0].hasApiKey, true)
+    assert.equal(state.config.providers[0].apiKey, undefined)
+  })
+})
+
+test('cross-origin writes and malformed bodies are refused', async () => {
+  await withPlugin(async ({ routes }) => {
+    const foreign = await invoke(routes.get('/api/apiswitch/config'), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'cross-site' },
+      body: '{}'
+    })
+    assert.equal(foreign.status, 403)
+
+    const malformed = await invoke(routes.get('/api/apiswitch/config'), {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' },
+      body: '{not json'
+    })
+    assert.equal(malformed.status, 400)
+
+    const wrongMethod = await invoke(routes.get('/api/apiswitch/state'), { method: 'POST', body: '{}' })
+    assert.equal(wrongMethod.status, 405)
+  })
+})
+
+test('stopping the plugin closes the loopback endpoint', async () => {
+  const home = await mkdtemp(path.join(tmpdir(), 'apiswitch-host-'))
+  const { ctx, routes, disposeAll } = fakeContext()
+  await apply(ctx, { home })
+  const state = JSON.parse((await invoke(routes.get('/api/apiswitch/state'))).body)
+  const port = state.gateway.port
+  await fetch('http://127.0.0.1:' + port + '/health')
+  disposeAll()
+  await assert.rejects(fetch('http://127.0.0.1:' + port + '/health'))
+  await rm(home, { recursive: true, force: true })
 })

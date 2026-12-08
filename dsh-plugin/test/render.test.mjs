@@ -88,10 +88,11 @@ test('panel renders without throwing and shows its title', async () => {
   assert.match(textOf(tree), /APISwitch/)
 })
 
-test('panel renders the empty state with a start action and the connect form', async () => {
+test('panel renders the empty state with the three tabs and no upstream warning', async () => {
   const { render } = await loadPanel()
   const rendered = textOf(render({}))
-  assert.match(rendered, /Start gateway/)
-  assert.match(rendered, /probing/)
-  assert.match(rendered, /DEEPSEEK_BASE_URL/)
+  assert.match(rendered, /Providers/)
+  assert.match(rendered, /Unified models/)
+  assert.match(rendered, /Logs/)
+  assert.match(rendered, /no upstream/)
 })

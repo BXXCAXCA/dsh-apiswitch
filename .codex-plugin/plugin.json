@@ -1,31 +1,31 @@
 {
   "name": "apiswitch-deepseek-harness",
-  "version": "0.2.0",
-  "description": "Run APISwitch as the local multi-provider gateway for DeepSeek Harness.",
+  "version": "1.0.0",
+  "description": "Native APISwitch router for DeepSeek Harness: switch providers and models behind one stable route.",
   "author": {
     "name": "BXXCAXCA",
     "url": "https://github.com/BXXCAXCA"
   },
   "homepage": "https://github.com/BXXCAXCA/apiswitch-deepseek-harness",
   "repository": "https://github.com/BXXCAXCA/apiswitch-deepseek-harness",
-  "keywords": ["deepseek", "harness", "gateway", "routing", "models"],
+  "keywords": ["deepseek", "harness", "router", "providers", "models", "failover"],
   "skills": "./skills/",
   "interface": {
     "displayName": "APISwitch for DeepSeek Harness",
-    "shortDescription": "Route Harness across providers and models.",
-    "longDescription": "Starts a loopback-only APISwitch gateway for DeepSeek Harness, embeds its complete configuration page in Harness Settings, manages its dedicated local credential, and exposes provider, unified-model, fallback, auxiliary-model, budget, and log controls without generic client or Agent configuration pages.",
+    "shortDescription": "Switch Harness providers and models behind one route.",
+    "longDescription": "Adds a fully native provider router to DeepSeek Harness. Configure upstream OpenAI-compatible providers, compose unified model names from an ordered candidate chain, and keep coding while a failing upstream is replaced by the next one. Everything runs inside Harness: no Python service, no sidecar process, text-only requests, loopback-only optional endpoint.",
     "developerName": "BXXCAXCA",
     "category": "Developer Tools",
     "capabilities": [
-      "Multi-provider model routing",
-      "DeepSeek Harness workspace connection",
-      "Auxiliary model workflows",
-      "Local usage and failure logs"
+      "Native Harness provider adapter",
+      "Unified models with candidate failover",
+      "Provider health cooldown and round-robin",
+      "In-Harness configuration panel and request log"
     ],
     "defaultPrompt": [
-      "Start APISwitch for DeepSeek Harness and show the local UI.",
-      "Connect this workspace's DeepSeek Harness to APISwitch.",
-      "Check the APISwitch Harness gateway status."
+      "Show the APISwitch panel and list my configured providers.",
+      "Add an upstream provider to APISwitch and expose its models.",
+      "Create a unified model with a failover chain."
     ],
     "brandColor": "#19DDEB"
   }

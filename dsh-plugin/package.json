@@ -1,7 +1,7 @@
 {
   "name": "apiswitch-deepseek-harness-dsh",
-  "version": "0.2.0",
-  "description": "APISwitch gateway for DeepSeek Harness: runs the loopback multi-provider gateway, serves its console inside Harness settings, and keeps provider/model switching behind one stable OpenAI-compatible endpoint.",
+  "version": "1.0.0",
+  "description": "APISwitch for DeepSeek Harness: a native multi-provider router that keeps provider and model switching behind one stable route, with its console inside Harness settings and an optional loopback OpenAI-compatible endpoint.",
   "type": "module",
   "main": "lib/index.js",
   "exports": {
@@ -17,6 +17,7 @@
   "files": [
     "lib/index.js",
     "lib/client.js",
+    "lib/native/*.js",
     "cordis.patch.yml",
     "icon.svg",
     "locale/*.json",
