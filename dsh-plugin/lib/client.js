@@ -8,7 +8,7 @@
  * stored key is shown only as a "saved" placeholder.
  */
 window.__ModuleLoader__.load({
-  id: 'apiswitch-deepseek-harness-dsh',
+  id: 'dsh-apiswitch',
   factory(require) {
     const React = require('react')
     const h = React.createElement
@@ -2268,7 +2268,7 @@ window.__ModuleLoader__.load({
       }
       try {
         slots.inject('plugins.bundle.config', () =>
-          slots.register({ name: 'plugins.bundle.config', key: 'apiswitch-deepseek-harness-dsh', locale: NS }, Panel)
+          slots.register({ name: 'plugins.bundle.config', key: 'dsh-apiswitch', locale: NS }, Panel)
         )
       } catch (error) {
         console.warn('[apiswitch] plugins.bundle.config registration failed:', error && error.message ? error.message : error)

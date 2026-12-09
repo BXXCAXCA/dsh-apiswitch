@@ -21,7 +21,7 @@ dsh --profile <profile> --dump-config | grep -A3 apiswitch
 ```
 
 Restart the harness afterwards; the panel appears at **设置 → APISwitch** and **插件 → APISwitch**.
-Remove with `dsh plugin --profile <profile> remove apiswitch-deepseek-harness-dsh`. The native
+Remove with `dsh plugin --profile <profile> remove dsh-apiswitch`. The native
 bundle needs no checkout on disk; use the row's `config.home` only when the data directory must
 live somewhere other than the default.
 

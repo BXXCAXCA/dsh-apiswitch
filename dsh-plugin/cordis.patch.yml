@@ -10,4 +10,4 @@
 #   autoStart: start the gateway when Harness starts (default false)
 - insert:
     - id: apiswitch-deepseek-harness
-      name: apiswitch-deepseek-harness-dsh
+      name: dsh-apiswitch

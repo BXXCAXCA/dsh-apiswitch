@@ -1,5 +1,5 @@
 {
-  "name": "apiswitch-deepseek-harness-dsh",
+  "name": "dsh-apiswitch",
   "version": "1.0.0",
   "description": "APISwitch for DeepSeek Harness: a native multi-provider router that keeps provider and model switching behind one stable route, with its console inside Harness settings and an optional loopback OpenAI-compatible endpoint.",
   "type": "module",

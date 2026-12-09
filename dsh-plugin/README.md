@@ -21,25 +21,26 @@ behind one stable id. No Python, no sidecar process, no workspace `.env`.
 ## Install
 
 ```bash
+# from the GitHub subdirectory (pnpm 9+)
+dsh plugin --profile <profile> add "https://github.com/BXXCAXCA/dsh-apiswitch.git#path:/dsh-plugin"
+# or from a local checkout / tarball
 dsh plugin --profile <profile> add ./dsh-plugin
-# or from a tarball
 npm pack ./dsh-plugin
-dsh plugin --profile <profile> add ./apiswitch-deepseek-harness-dsh-1.0.0.tgz
+dsh plugin --profile <profile> add ./dsh-apiswitch-1.0.0.tgz
 ```
 
 Verify the layer without launching the GUI:
 
 ```bash
 dsh --profile <profile> --dump-config | grep -A3 apiswitch
-# == apiswitch-deepseek-harness-dsh
+# == dsh-apiswitch
 # - id: apiswitch-deepseek-harness
-#   name: apiswitch-deepseek-harness-dsh
+#   name: dsh-apiswitch
 ```
 
-Remove it again with `dsh plugin --profile <profile> remove apiswitch-deepseek-harness-dsh`.
+Remove it again with `dsh plugin --profile <profile> remove dsh-apiswitch`.
 
-A git install (`github:BXXCAXCA/dsh-apiswitch`) runs `prepare` builds, which pnpm 10
-blocks until the profile allows them; the tarball avoids that.
+The GitHub spec points at `dsh-plugin/`, where the npm package manifest and DSH bundle patch live.
 
 ## Configure
 
@@ -55,7 +56,7 @@ The bundle row accepts three optional fields:
 ```yaml
 - insert:
     - id: apiswitch-deepseek-harness
-      name: apiswitch-deepseek-harness-dsh
+      name: dsh-apiswitch
       config:
         home: 'C:\custom\data\directory'  # APISWITCH_HOME / $DSH_HOME/apiswitch / %LOCALAPPDATA%\APISwitchDeepSeekHarness\native
         providerId: apiswitch                # route id shown to Harness; pinned for the plugin's life

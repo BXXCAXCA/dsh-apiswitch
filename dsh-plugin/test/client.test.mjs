@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 const here = path.dirname(fileURLToPath(import.meta.url))
 const source = readFileSync(path.join(here, '..', 'lib', 'client.js'), 'utf8')
 
-const PACKAGE_NAME = 'apiswitch-deepseek-harness-dsh'
+const PACKAGE_NAME = 'dsh-apiswitch'
 
 const EMPTY_STATE = {
   ok: true,
