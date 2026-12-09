@@ -1,5 +1,5 @@
 /**
- * dsh-profile-stats — Host half.
+ * APISwitch profile statistics — Host half.
  *
  * 把「本机所有会话日志」折叠成一份个人用量快照：
  *   · 累计 Token 数 / 输入·输出·缓存明细 / 模型调用次数
@@ -26,8 +26,6 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-
-export const inject = ['webServer', 'sessionQuery']
 
 const SNAPSHOT_PATH = '/api/apiswitch/profile/snapshot'
 const REFRESH_PATH = '/api/apiswitch/profile/refresh'
@@ -1888,7 +1886,6 @@ export function createController(ctx) {
       firstScan: state.scanning && state.firstScan,
       progress: state.progress,
       identity: identity(),
-      update: null,
       aliases: readAliases(),
       billing: readBilling(),
       prices: encoded.prices,
@@ -1905,7 +1902,7 @@ export function createController(ctx) {
 }
 
 /**
- * 只接受同源的 POST，否则别的网页可以在后台发请求改你的计费设置、触发升级。
+ * 只接受同源的 POST，避免别的网页在后台改计费设置或触发会话重扫。
  * 浏览器会带 Sec-Fetch-Site（同源是 same-origin，地址栏 / 书签是 none）；没有这个头的老浏览器看 Origin 的
  * host 是否等于请求的 Host。两个都没有（curl、脚本）放行：那不是网页发的。
  */

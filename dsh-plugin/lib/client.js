@@ -2514,10 +2514,10 @@ function projectUsageSnapshot(source, relay, providers, route, mode, details) {
     longestStreak = Math.max(longestStreak, streak); last = current
   }
   if (last) { const today = new Date(); const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1); if (last.toDateString() === today.toDateString() || last.toDateString() === yesterday.toDateString()) currentStreak = streak }
-  return { ...(source || {}), projects: paths, update: null, daily, totals: { tokens, calls: 0, byProvider, longestStreak, currentStreak }, slotKeys: undefined }
+  return { ...(source || {}), projects: paths, daily, totals: { tokens, calls: 0, byProvider, longestStreak, currentStreak }, slotKeys: undefined }
 }
 
-/** Embedded dsh-profile-stats 2.4.21 UI (MIT); see THIRD_PARTY_NOTICES.md. */
+/** Usage stats UI derived from dsh-profile-stats 2.4.21 (MIT); see THIRD_PARTY_NOTICES.md. */
 function createAPISwitchProfileUI(require, readSaved, saveRange) {
     const React = require('react')
     const h = React.createElement
@@ -2531,7 +2531,6 @@ function createAPISwitchProfileUI(require, readSaved, saveRange) {
     const NS = 'apiswitch-profile-stats'
     const SNAPSHOT_URL = '/api/apiswitch/profile/snapshot'
     const REFRESH_URL = '/api/apiswitch/profile/refresh'
-    const UPDATE_URL = '/api/apiswitch/profile/update'
     const ALIAS_URL = '/api/apiswitch/profile/alias'
     const BILLING_URL = '/api/apiswitch/profile/billing'
     const PANEL_ID = 'profile'
@@ -2646,8 +2645,6 @@ function createAPISwitchProfileUI(require, readSaved, saveRange) {
       'status.loading': 'Scanning local session logs…',
       'action.refresh': 'Refresh',
       'action.retry': 'Retry',
-      'action.update': 'Update to {version}',
-      'action.updating': 'Updating…',
       'error.title': 'Failed to load usage stats',
       'error.stale': 'The last refresh failed',
       'empty.title': 'No sessions yet',
@@ -2768,8 +2765,6 @@ function createAPISwitchProfileUI(require, readSaved, saveRange) {
       'status.loading': '正在统计本地会话日志…',
       'action.refresh': '刷新',
       'action.retry': '重试',
-      'action.update': '更新到 {version}',
-      'action.updating': '更新中…',
       'error.title': '读取用量统计失败',
       'error.stale': '最近一次刷新失败',
       'empty.title': '还没有可统计的会话',
@@ -3839,7 +3834,6 @@ function createAPISwitchProfileUI(require, readSaved, saveRange) {
       calendar: 'M4 7h16v13H4zM8 3v4m8-4v4M4 11h16',
       flame: 'M12 21c3.9 0 6-2.4 6-5.4 0-4.2-4.2-5.6-3.3-10.6-2.6.8-4.2 3.1-4.2 5 0 1.1.4 1.9.4 2.7 0 1.1-.8 1.8-1.7 1.8-1 0-1.9-.9-1.9-2.2-1 1.4-1.3 2.9-1.3 4.2C6 18.6 8.1 21 12 21z',
       refresh: 'M20 12a8 8 0 11-2.3-5.6M20 4v4h-4',
-      update: 'M12 16V4m-5 5l5-5 5 5M5 20h14',
       download: 'M12 4v10m-4.5-4l4.5 4.5 4.5-4.5M5 20h14',
       alert: 'M12 8v5m0 3.5v.01M10.3 3.9L2.6 17.5A2 2 0 004.3 20.5h15.4a2 2 0 001.7-3L13.7 3.9a2 2 0 00-3.4 0z',
       edit: 'M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4',
@@ -5899,11 +5893,6 @@ font-size:13px;line-height:1.45;-webkit-font-smoothing:antialiased}
 .dps-iconbtn:hover{color:var(--dps-ink);background:var(--dps-hover)}
 .dps-iconbtn svg{width:16px;height:16px;display:block}
 .dps-iconbtn[data-busy="true"] svg{animation:dps-spin .9s linear infinite}
-.dps-update{appearance:none;height:36px;display:inline-flex;align-items:center;gap:7px;padding:0 14px;border:0;border-radius:10px;background:var(--dps-accent);color:var(--dps-on-accent);font-size:13px;font-weight:600;cursor:pointer;white-space:nowrap;transition:filter .15s ease}
-.dps-update:hover{filter:brightness(1.06)}
-.dps-update svg{width:15px;height:15px}
-.dps-updating{display:inline-flex;align-items:center;gap:7px;height:36px;padding:0 12px;border-radius:10px;color:var(--dps-muted);font-size:13px;white-space:nowrap}
-.dps-updating svg{width:15px;height:15px;animation:dps-spin .9s linear infinite}
 @keyframes dps-spin{to{transform:rotate(360deg)}}
 .dps-status{display:flex;align-items:center;gap:12px;min-height:42px;padding:9px 12px 9px 14px;border-radius:12px;border:1px solid var(--dps-line);background:var(--dps-card);font-size:13px;color:var(--dps-muted)}
 .dps-status[data-kind="error"]{border-color:color-mix(in srgb,var(--dsw-alias-state-error-primary) 50%,var(--dps-line));color:var(--dps-ink)}
@@ -6491,9 +6480,7 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
 
     function Header(props) {
       const identity = props.identity
-      const update = props.update
       const initial = String(identity.avatar || identity.name || 'D').trim().charAt(0).toUpperCase() || 'D'
-      const updateReady = Boolean(update && update.available && update.latest && update.latest !== update.installed)
       return h(
         'header',
         { className: 'dps-top' },
@@ -6516,21 +6503,6 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
             onCustom: props.onCustom,
           }),
           h(ExportMenu, { onExport: props.onExport }),
-          props.updating
-            ? h(
-                'span',
-                { className: 'dps-updating', role: 'status', 'data-dps-field': 'updating' },
-                h(Icon, { name: 'refresh' }),
-                t('action.updating'),
-              )
-            : updateReady
-              ? h(
-                  'button',
-                  { type: 'button', className: 'dps-update', 'data-dps-action': 'update', onClick: props.onUpdate },
-                  h(Icon, { name: 'update' }),
-                  t('action.update', { version: update.latest }),
-                )
-              : null,
           h(
             'button',
             {
@@ -6943,7 +6915,6 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
       const [refreshing, setRefreshing] = useState(false)
       // 用户亲手点的刷新：图标一直转到这次重扫结束；宿主后台的保鲜补扫不转
       const [manualScan, setManualScan] = useState(false)
-      const [updating, setUpdating] = useState(false)
       // 顶部时间范围：本日、本周、本月、累计、自定义（custom 记自定义的起止日期）；默认累计
       const [range, setRange] = useState(() => readSaved().range)
       const [custom, setCustom] = useState(() => {
@@ -6987,8 +6958,6 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
       // 首次扫描还没有任何数据时显示「—」而不是一排 0
       const ready = Boolean(snapshot) && !(scanning && !hasData)
       const identity = (snapshot && snapshot.identity) || { name: 'DSH', handle: '@local' }
-      const updateInfo = snapshot && snapshot.update ? snapshot.update : null
-
       const today = startOfDay(new Date())
       const todayKey = localDateKey(today)
       const kpis = useMemo(() => deriveKpis(snapshot), [snapshot])
@@ -7209,44 +7178,6 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
         if (manualScan && !refreshing && snapshot && !snapshot.scanning) setManualScan(false)
       }, [manualScan, refreshing, snapshot])
 
-      useEffect(() => {
-        if (!updating || !updateInfo) return
-        if (updateInfo.installed && updateInfo.installed === updateInfo.latest) setUpdating(false)
-      }, [updating, updateInfo && updateInfo.installed, updateInfo && updateInfo.latest])
-
-      const startUpdate = async () => {
-        if (updating || !updateInfo) return
-        const target = updateInfo.latest
-        setUpdating(true)
-        try {
-          const response = await fetch(UPDATE_URL, { method: 'POST' })
-          const result = await response.json().catch(() => null)
-          // 宿主拒绝（非 registry 安装、已是最新…）就别空等 60 秒
-          if (result && result.ok === false && result.error !== 'in-progress') {
-            if (mounted.current) setUpdating(false)
-            return
-          }
-        } catch {
-          /* 重装期间路由会短暂消失，继续轮询 */
-        }
-        for (let attempt = 0; attempt < 40; attempt += 1) {
-          await new Promise((resolve) => setTimeout(resolve, 1500))
-          if (!mounted.current) return
-          try {
-            const response = await fetch(SNAPSHOT_URL, { cache: 'no-store' })
-            const payload = await response.json()
-            // 新版本的 client.js 只有重新加载页面才会生效
-            if (payload && payload.update && payload.update.installed === target) {
-              window.location.reload()
-              return
-            }
-          } catch {
-            /* 重装期间路由会短暂消失，继续等 */
-          }
-        }
-        if (mounted.current) setUpdating(false)
-      }
-
       if (settingsOpen) {
         return h(
           'div',
@@ -7282,9 +7213,6 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
           h(Header, {
             hideIdentity: Boolean(props.projectSnapshot),
             identity,
-            update: updateInfo,
-            updating,
-            onUpdate: startUpdate,
             busy: refreshing || (manualScan && scanning),
             onRefresh: runRefresh,
             range,

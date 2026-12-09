@@ -1,6 +1,6 @@
 // Reconstruct content estimates from DSH sessions, attributing relay records only
 // when token parts and timing identify one record and one session event.
-import { createContext, trackContext, providerOf, stepParts, projectOf } from '../vendor/dsh-profile-stats.js'
+import { createContext, trackContext, providerOf, stepParts, projectOf } from '../vendor/profile-stats.js'
 
 const partsOf = (usage) => {
   const input = Number(usage?.inputTokens) || 0

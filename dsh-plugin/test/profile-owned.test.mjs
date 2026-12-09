@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
-import { configureProfileHome } from '../lib/vendor/dsh-profile-stats.js'
+import { configureProfileHome } from '../lib/vendor/profile-stats.js'
 
 test('legacy cache and settings migrate once without modifying the original files', async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'apiswitch-profile-migration-'))

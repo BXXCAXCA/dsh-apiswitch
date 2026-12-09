@@ -6,7 +6,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { logPath } from './config.js'
-import { normalizeModelId } from '../vendor/dsh-profile-stats.js'
+import { normalizeModelId } from '../vendor/profile-stats.js'
 
 const MAX_BYTES = 2 * 1024 * 1024
 const ROTATED = 2

@@ -1,6 +1,6 @@
 # Third-party notices
 
-The embedded dsh-profile-stats 2.4.21 browser interface and session analysis code are derived from https://github.com/Lovenndme/dsh-profile-stats. It is used under the following license.
+The APISwitch usage-statistics interface and session-analysis logic adapt portions of dsh-profile-stats 2.4.21 from https://github.com/Lovenndme/dsh-profile-stats under the MIT license. The code is bundled in APISwitch and does not require the separate plugin at runtime.
 
 MIT License
 

@@ -15,7 +15,7 @@ import { createEngine } from './native/engine.js'
 import { createAdapter } from './native/adapter.js'
 import { createGateway } from './native/gateway.js'
 import { apiRoutes, sendJson } from './native/api.js'
-import { apply as applyProfile, configureProfileHome } from './vendor/dsh-profile-stats.js'
+import { apply as applyProfile, configureProfileHome } from './vendor/profile-stats.js'
 
 export const name = 'apiswitch-deepseek-harness'
 export const inject = ['llm']

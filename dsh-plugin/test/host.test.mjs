@@ -349,7 +349,7 @@ test('APISwitch scans DSH sessions using its own profile routes without the refe
     assert.equal(snapshot.totals.tokens, 130)
     assert.equal(snapshot.totals.byProvider.direct, 130)
     assert.ok(snapshot.daily.some((day) => day.byProvider.direct === 130))
-    assert.equal(snapshot.update, null)
+    assert.equal(Object.prototype.hasOwnProperty.call(snapshot, 'update'), false)
     const headers = { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }
     const alias = await invoke(routes.get('/api/apiswitch/profile/alias'), { method: 'POST', headers, body: JSON.stringify({ provider: 'direct', name: 'Local' }) })
     assert.equal(alias.status, 200)
