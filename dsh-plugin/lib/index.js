@@ -85,12 +85,13 @@ export async function apply(ctx, config = {}) {
   const getConfig = () => current
   const engine = createEngine({ getConfig, home })
   const gateway = createGateway({ engine, getConfig, version: VERSION })
-  const adapter = createAdapter({ getConfig, engine })
+  const adapter = createAdapter({ getConfig, engine, llm: ctx.llm, providerId: pinnedProvider })
 
   const setConfig = async (next) => {
     next.providerId = pinnedProvider
     const saved = await saveConfig(home, next)
     current = saved
+    if (typeof ctx.emit === 'function') ctx.emit('llm/models-updated', pinnedProvider)
     await syncGateway()
     return saved
   }
@@ -118,6 +119,8 @@ export async function apply(ctx, config = {}) {
     getConfig,
     setConfig,
     routerState: engine.state,
+    llm: ctx.llm,
+    providerId: pinnedProvider,
     gatewayInfo: () => gateway.info(),
     onConfigChanged: () => {
       /* syncGateway already ran inside setConfig */
@@ -125,12 +128,8 @@ export async function apply(ctx, config = {}) {
   }
 
   if (ctx.llm !== undefined && typeof ctx.llm.registerAdapter === 'function') {
-    ctx.effect(() => {
-      const registration = ctx.llm.registerAdapter([pinnedProvider], adapter)
-      return () => {
-        if (registration !== undefined && typeof registration.dispose === 'function') registration.dispose()
-      }
-    }, 'apiswitch: model route')
+    // The runtime binds this registration to the plugin's own lifecycle.
+    ctx.llm.registerAdapter([pinnedProvider], adapter)
   }
 
   const routes = apiRoutes(apiContext)
@@ -191,5 +190,4 @@ export async function apply(ctx, config = {}) {
 
   ctx.effect(() => () => gateway.stop(), 'apiswitch: loopback endpoint')
   await syncGateway()
-  return { home, providerId: pinnedProvider, version: VERSION }
 }

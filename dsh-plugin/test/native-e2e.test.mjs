@@ -96,7 +96,7 @@ test('gateway fails over before the first token and answers from the second upst
     const body = await response.json()
     assert.equal(body.choices[0].message.content, 'hello from b')
     assert.equal(body.usage.prompt_tokens, 11)
-    assert.equal(a.requests.length, 1)
+    assert.equal(a.requests.length, 4)
     assert.equal(b.requests.length, 1)
     assert.equal(a.requests[0].model, 'a-model')
     assert.equal(b.requests[0].model, 'b-model')
@@ -109,7 +109,7 @@ test('gateway fails over before the first token and answers from the second upst
     })
     assert.equal(second.status, 200)
     assert.equal((await second.json()).choices[0].message.content, 'hello from b')
-    assert.equal(a.requests.length, 1)
+    assert.equal(a.requests.length, 4)
     assert.equal(b.requests.length, 2)
   } finally {
     await gateway.stop()
@@ -167,8 +167,8 @@ test('every candidate failing surfaces one error and no partial answer', async (
     assert.ok(response.status >= 500, 'expected a server error, got ' + response.status)
     const body = await response.json()
     assert.match(body.error.message, /upstream/i)
-    assert.equal(a.requests.length, 1)
-    assert.equal(b.requests.length, 1)
+    assert.equal(a.requests.length, 4)
+    assert.equal(b.requests.length, 4)
   } finally {
     await gateway.stop()
     await a.close()

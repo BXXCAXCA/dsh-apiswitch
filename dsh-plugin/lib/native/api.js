@@ -7,7 +7,7 @@
 import { normalizeConfig, redactConfig } from './config.js'
 import { modelCatalog, hasUpstream } from './models.js'
 import { diagnostics } from './routing.js'
-import { readRecords, summarize } from './logs.js'
+import { readRecords, readRetainedRecords, summarize, summarizeUsage } from './logs.js'
 import { listUpstreamModels } from './openai.js'
 
 /** Route table: exact paths, one handler signature for the host to register. */
@@ -16,9 +16,83 @@ export function apiRoutes(context) {
     { method: 'GET', path: '/api/apiswitch/state', handler: (req, res) => state(context, res) },
     { method: 'PUT', path: '/api/apiswitch/config', handler: (req, res, body) => replaceConfig(context, res, body) },
     { method: 'GET', path: '/api/apiswitch/logs', handler: (req, res, url) => logs(context, res, url) },
+    { method: 'GET', path: '/api/apiswitch/stats', handler: (req, res, url) => stats(context, res, url) },
     { method: 'POST', path: '/api/apiswitch/discover', handler: (req, res, body) => discover(context, res, body) },
-    { method: 'POST', path: '/api/apiswitch/probe', handler: (req, res, body) => probe(context, res, body) }
+    { method: 'POST', path: '/api/apiswitch/probe', handler: (req, res, body) => probe(context, res, body) },
+    { method: 'POST', path: '/api/apiswitch/import-dsh', handler: (req, res) => importDsh(context, res) }
   ]
+}
+
+async function stats(context, res, url) {
+  const requested = url?.searchParams?.get('range') ?? 'all'
+  if (!['today', 'week', 'month', 'all', 'custom'].includes(requested)) {
+    sendJson(res, 400, { ok: false, error: 'invalid-range' })
+    return
+  }
+  let bounds
+  let from
+  let to
+  if (requested === 'custom') {
+    from = url.searchParams.get('from')
+    to = url.searchParams.get('to')
+    const parseDate = (value) => {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(value ?? '')) return undefined
+      const [year, month, day] = value.split('-').map(Number)
+      const date = new Date(year, month - 1, day)
+      if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day) return undefined
+      return date
+    }
+    const start = parseDate(from)
+    const end = parseDate(to)
+    if (!start || !end || start > end) {
+      sendJson(res, 400, { ok: false, error: 'invalid-date-range' })
+      return
+    }
+    end.setDate(end.getDate() + 1)
+    bounds = { start: start.getTime(), end: end.getTime() }
+  }
+  const records = await readRetainedRecords(context.home)
+  sendJson(res, 200, { ok: true, range: requested, ...(requested === 'custom' ? { from, to } : {}), summary: summarizeUsage(records, requested, Date.now(), bounds) })
+}
+
+async function importDsh(context, res) {
+  const llm = context.llm
+  if (typeof llm?.listProviders !== 'function' || typeof llm?.listModels !== 'function') {
+    sendJson(res, 503, { ok: false, error: 'dsh-catalog-unavailable' })
+    return
+  }
+  const current = await context.getConfig()
+  const providers = current.providers.slice()
+  const skipped = []
+  let imported = 0
+  let models = 0
+  for (const entry of await llm.listProviders()) {
+    if (!entry?.id || entry.id === context.providerId) continue
+    let catalog
+    try { catalog = await llm.listModels(entry.id) } catch { skipped.push(entry.id); continue }
+    const items = (Array.isArray(catalog) ? catalog : []).filter((item) => typeof item?.id === 'string' && item.id.length > 0)
+    if (items.length === 0) continue
+    let existing = providers.find((p) => p.dshProvider === entry.id)
+    if (!existing) {
+      const id = 'dsh-' + encodeURIComponent(entry.id).replaceAll('%', '_')
+      if (providers.some((p) => p.id === id)) { skipped.push(entry.id); continue }
+      existing = { id, dshProvider: entry.id, label: entry.name || entry.id, models: [] }
+      providers.push(existing)
+    }
+    const known = new Set(existing.models.map((m) => m.id))
+    const added = []
+    for (const item of items) {
+      if (known.has(item.id)) continue
+      known.add(item.id)
+      added.push({ id: item.id, label: item.name || item.id })
+    }
+    const index = providers.indexOf(existing)
+    providers[index] = { ...existing, models: [...existing.models, ...added] }
+    imported++
+    models += added.length
+  }
+  if (imported > 0) await context.setConfig({ ...current, providers })
+  sendJson(res, 200, { ok: true, providers: imported, models, skipped })
 }
 
 async function state(context, res) {

@@ -54,7 +54,7 @@ test('a cooling candidate moves to the back but is not dropped', () => {
   assert.equal(diagnostics(state, 2000).length, 0)
 })
 
-test('planAttempts caps attempts and tolerates every candidate cooling', () => {
+test('planAttempts tolerates every candidate cooling', () => {
   const config = fixture()
   const state = createRouterState()
   for (const key of ['a/m1', 'b/m1']) {
@@ -65,6 +65,37 @@ test('planAttempts caps attempts and tolerates every candidate cooling', () => {
   assert.equal(plan.length, 2)
   assert.equal(plan.every((entry) => entry.key.length > 0), true)
   assert.equal(diagnostics(state, 1000).every((entry) => entry.cooling), true)
+})
+
+test('legacy attempt limit does not prevent trying all candidates', () => {
+  const providers = Array.from({ length: 5 }, (_, index) => ({ id: 'p' + index, baseUrl: 'https://example.test/v1', models: [{ id: 'm' }] }))
+  const config = normalizeConfig({ routing: { attempts: 3 }, providers, unifiedModels: [{ id: 'fallback', candidates: providers.map((provider) => ({ provider: provider.id, model: 'm' })) }] })
+  assert.deepEqual(planAttempts(config, config.unifiedModels[0], createRouterState()).map((entry) => entry.key), ['p0/m', 'p1/m', 'p2/m', 'p3/m', 'p4/m'])
+})
+
+test('429 cooldown escalates through the requested schedule and resets on success', () => {
+  const config = fixture()
+  const state = createRouterState()
+  let now = new Date(2026, 11, 8, 12, 0, 0).getTime()
+  const intervals = [60000, 300000, 1800000, 3600000, 18000000, null, 86400000, 604800000, 604800000]
+  for (const interval of intervals) {
+    const expected = interval === null ? new Date(new Date(now).getFullYear(), new Date(now).getMonth(), new Date(now).getDate() + 1).getTime() : now + interval
+    noteFailure(state, 'a/m1', config, now, { code: 'RATE_LIMIT' })
+    assert.equal(state.failures.get('a/m1').until, expected)
+    assert.equal(planAttempts(config, config.unifiedModels[0], state, now).some((item) => item.key === 'a/m1'), false)
+    now = expected
+  }
+  noteSuccess(state, 'a/m1')
+  noteFailure(state, 'a/m1', config, now, { status: 429 })
+  assert.equal(state.failures.get('a/m1').until, now + 60000)
+})
+
+test('a 429-cooled candidate is not retried even when every candidate is cooling', () => {
+  const config = fixture()
+  const state = createRouterState()
+  noteFailure(state, 'a/m1', config, 1000, { status: 429 })
+  noteFailure(state, 'b/m1', config, 1000, { code: 'RATE_LIMIT' })
+  assert.deepEqual(planAttempts(config, config.unifiedModels[0], state, 1001), [])
 })
 
 test('catalog uses unified models, and falls back to passthrough', () => {

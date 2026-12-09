@@ -43,6 +43,13 @@ blocks until the profile allows them; the tarball avoids that.
 
 ## Configure
 
+In the providers tab, choose **Import DSH providers and models** to add models
+from currently registered DSH providers. Imported entries refer to the original
+DSH provider; DSH continues to manage credentials and make the upstream call.
+Import again to add newly available models without overwriting existing entries.
+Create a unified model and order its candidates to enable failover. Imported DSH
+providers work through the DSH model adapter, not the optional loopback endpoint.
+
 The bundle row accepts three optional fields:
 
 ```yaml
@@ -101,6 +108,28 @@ Set `gateway.token` in the panel to require `Authorization: Bearer <token>` for 
 
 ## Develop
 
+The **APISwitch routed usage** and **Original provider usage** pages show routed
+usage by the final upstream provider, and original usage combining DSH's other routes with APISwitch usage
+attributed to the underlying provider. APISwitch usage is a subset of original
+provider usage, not an additional total to add. The original-provider view needs
+the local snapshot from dsh-profile-stats, which must be installed and enabled.
+APISwitch figures are limited to retained request logs and recorded usage; old
+or unattributed usage cannot be reliably mapped back to a provider. See
+`THIRD_PARTY_NOTICES.md` for the dsh-profile-stats-derived client code license.
+
+The **Failover statistics** tab summarizes APISwitch's retained request logs for today,
+this week, this month, all retained records, or a fixed start and end date. The
+selected range is stored on the current device and is shared by the settings and
+sidebar entry when reopened. It separates retries from switches
+between candidates and reports request counts, candidate attempts, failures and
+recorded tokens by final provider and unified model. Older rotated-out logs are
+not included; older records may lack attempt details or usage. This is not a
+summary of every DSH session or a billing estimate.
+Both usage pages share the saved date range and chart the most recent 30 dates
+with recorded usage within that range. They also show a 12-week usage calendar,
+token composition, cache-read share and model/provider distributions. Calendar
+cells without recorded usage are marked as unrecorded rather than zero.
+
 ```bash
 npm test              # node --test: manifest, client, host, adapter, engine, gateway
 ```
@@ -119,3 +148,10 @@ npm test              # node --test: manifest, client, host, adapter, engine, ga
 - The route is text-only: image blocks become `[image omitted: this route forwards text only]`.
 - One provider id per plugin instance; change `providerId` in the row config, not at runtime.
 - Failover only happens before the first token of an answer.
+- Before output, a retryable failure is retried immediately three times on the
+  same candidate. After four failed attempts, a 429 cools that provider/model.
+  Repeated confirmed 429 failures escalate through
+  1 minute, 5 minutes, 30 minutes, 1 hour, 5 hours, the next local midnight,
+  24 hours, and 7 days (capped at 7 days). A successful call resets its sequence.
+  While rate-limited, a candidate is skipped even when all candidates are cooling.
+  Routing health is held in memory and resets on restart.

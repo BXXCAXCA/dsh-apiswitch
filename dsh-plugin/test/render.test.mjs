@@ -94,5 +94,5 @@ test('panel renders the empty state with the three tabs and no upstream warning'
   assert.match(rendered, /Providers/)
   assert.match(rendered, /Unified models/)
   assert.match(rendered, /Logs/)
-  assert.match(rendered, /no upstream/)
+  assert.doesNotMatch(rendered, /no upstream/)
 })

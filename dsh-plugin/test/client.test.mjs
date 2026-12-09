@@ -45,18 +45,26 @@ function createReact() {
       }
       return [hooks.states[index], set]
     },
+    useRef(initial) {
+      const index = hooks.cursor++
+      if (!(index in hooks.states)) hooks.states[index] = { current: initial }
+      return hooks.states[index]
+    },
     useEffect(fn) {
       hooks.effects.push(fn)
     },
     useCallback(fn) {
       return fn
-    }
+    },
+    useMemo(fn) { return fn() },
+    useLayoutEffect() {},
+    Fragment: 'fragment'
   }
   return { React, hooks }
 }
 
 /** Load the browser module the way the Harness web shell does: through __ModuleLoader__. */
-function loadClient(fetchImpl) {
+function loadClient(fetchImpl, storage) {
   let loaded = null
   const window = {
     __ModuleLoader__: {
@@ -64,7 +72,7 @@ function loadClient(fetchImpl) {
         loaded = entry
       }
     },
-    localStorage: { getItem: () => null, setItem: () => {} },
+    localStorage: storage || { getItem: () => null, setItem: () => {} },
     confirm: () => true,
     open: () => {}
   }
@@ -78,14 +86,15 @@ function loadClient(fetchImpl) {
     fetch: fetchImpl || (async () => ({ ok: true, json: async () => ({}) })),
     navigator: {}
   }
-  vm.runInNewContext(source, sandbox, { filename: 'client.js' })
+  const sourceForTest = source.replace("    return { inject: ['slots'], apply }", "    return { inject: ['slots'], apply, _DshUsagePane: DshUsagePane }")
+  vm.runInNewContext(sourceForTest, sandbox, { filename: 'client.js' })
   assert.ok(loaded, 'the module must register through window.__ModuleLoader__.load')
   const { React, hooks } = createReact()
   const module = loaded.factory((name) => {
     if (name === 'react') return React
     throw new Error('unexpected require: ' + name)
   })
-  return { id: loaded.id, module, hooks }
+  return { id: loaded.id, module, hooks, sandbox, React }
 }
 
 /** Render a function component with the stub: reset the hook cursor, call it. */
@@ -164,6 +173,7 @@ function makeCtx() {
       if (name === 'locale') {
         return {
           getLocale: () => ({ active: 'zh-CN', locales: [{ id: 'zh-CN' }, { id: 'en' }] }),
+          bind: () => () => undefined,
           register(namespace, id, dict) {
             localeRegistrations.push({ namespace, id, dict })
           },
@@ -176,8 +186,8 @@ function makeCtx() {
   return { ctx, registrations, injections, localeRegistrations }
 }
 
-function mountPanel(fetchImpl) {
-  const { module, hooks } = loadClient(fetchImpl)
+function mountPanel(fetchImpl, storage) {
+  const { module, hooks } = loadClient(fetchImpl, storage)
   const { ctx, registrations } = makeCtx()
   module.apply(ctx)
   const settings = registrations.find((entry) => entry.spec.name === 'settings.section')
@@ -192,11 +202,11 @@ test('the browser half exposes inject and apply', () => {
   assert.equal(typeof module.apply, 'function')
 })
 
-test('apply registers both entry points with the documented fields', () => {
+test('apply registers settings, plugin and sidebar entry points', () => {
   const { module } = loadClient()
   const { ctx, registrations, injections, localeRegistrations } = makeCtx()
   module.apply(ctx)
-  assert.deepEqual(injections.sort(), ['plugins.bundle.config', 'settings.section'])
+  assert.deepEqual(injections.sort(), ['main', 'plugins.bundle.config', 'settings.section', 'sidebar.panellist'])
   const settings = registrations.find((entry) => entry.spec.name === 'settings.section')
   const bundle = registrations.find((entry) => entry.spec.name === 'plugins.bundle.config')
   assert.ok(settings && bundle, 'both slots must be registered')
@@ -207,6 +217,12 @@ test('apply registers both entry points with the documented fields', () => {
   assert.equal(settings.spec.label(), 'APISwitch')
   assert.equal(bundle.spec.key, PACKAGE_NAME)
   assert.equal(typeof settings.component, 'function')
+  const sidebar = registrations.find((entry) => entry.spec.name === 'sidebar.panellist')
+  const main = registrations.find((entry) => entry.spec.name === 'main')
+  assert.equal(sidebar.spec.id, 'apiswitch-stats')
+  assert.equal(sidebar.spec.label(), 'APISwitch')
+  assert.equal(main.spec.key, 'apiswitch-stats')
+  assert.equal(typeof main.component, 'function')
   assert.ok(
     localeRegistrations.some((entry) => entry.namespace === 'apiswitch' && entry.id === 'zh-CN'),
     'the zh dictionary must be registered'
@@ -225,6 +241,22 @@ test('apply survives a context without the slots service', () => {
   assert.doesNotThrow(() => module.apply({ slots: undefined }))
 })
 
+test('late locale injection returns no invalid effect to Cordis', () => {
+  const { module } = loadClient()
+  let localeReady = false
+  let injectCallback
+  const ctx = {
+    get(name) {
+      if (name === 'locale' && localeReady) return { getLocale: () => ({ active: 'en' }), register() {} }
+      return undefined
+    },
+    inject(_services, callback) { injectCallback = callback }
+  }
+  module.apply(ctx)
+  localeReady = true
+  assert.equal(injectCallback(), undefined)
+})
+
 test('the panel renders its title and the three tab labels', () => {
   const { Panel, hooks } = mountPanel()
   let tree
@@ -232,11 +264,11 @@ test('the panel renders its title and the three tab labels', () => {
     tree = render(Panel, hooks)
   })
   const { text, buttons } = walk(tree)
-  assert.match(text, /APISwitch/)
+  assert.ok(buttons.some((button) => button.label === '刷新'))
   for (const label of ['供应商', '统一模型', '日志']) {
     assert.ok(buttons.some((button) => button.label === label), 'missing tab button: ' + label)
   }
-  assert.ok(text.includes('未配置上游'), 'the header must show the status chip')
+  assert.ok(!text.includes('未配置上游'), 'the status header is hidden')
   assert.ok(text.includes('还没有供应商。'), 'the provider tab must show its empty state')
 })
 
@@ -283,7 +315,7 @@ test('the panel reads /api/apiswitch/state and shows host validation errors', as
   assert.equal(calls[0].url, '/api/apiswitch/state')
   assert.equal(calls[0].method, 'GET')
   const loaded = walk(tree)
-  assert.ok(loaded.text.includes('未配置上游'), 'the header reflects the loaded state')
+  assert.ok(!loaded.text.includes('未配置上游'), 'the status header stays hidden after loading')
 
   // Open the provider editor and save it untouched: the id is required.
   click(tree, '新增供应商')
@@ -298,4 +330,202 @@ test('the panel reads /api/apiswitch/state and shows host validation errors', as
   assert.equal(calls.length, 1, 'no PUT is sent for an invalid draft')
   assert.equal(calls.filter((call) => call.method === 'PUT').length, 0)
   assert.ok(!/sk-/.test(afterSave.text), 'the panel must never render a key')
+})
+
+test('the DSH import button calls the import endpoint and refreshes state', async () => {
+  const calls = []
+  const fetchImpl = async (url, options) => {
+    calls.push({ url, method: options.method })
+    return { ok: true, status: 200, json: async () => url.endsWith('import-dsh') ? { ok: true, providers: 1, models: 2, skipped: [] } : EMPTY_STATE }
+  }
+  const { Panel, hooks } = mountPanel(fetchImpl)
+  let tree = render(Panel, hooks)
+  runEffects(hooks)
+  await tick()
+  tree = render(Panel, hooks)
+  click(tree, '导入 DSH 供应商与模型')
+  await tick()
+  assert.ok(calls.some((call) => call.url === '/api/apiswitch/import-dsh' && call.method === 'POST'))
+  assert.equal(calls.filter((call) => call.url === '/api/apiswitch/state').length, 2)
+})
+
+test('logs show the failed candidate and the successful fallback', async () => {
+  const fetchImpl = async (url) => ({ ok: true, status: 200, json: async () => url.includes('/logs')
+    ? { records: [{ model: 'unified', ok: true, provider: 'backup', upstreamModel: 'm2', attemptDetails: [{ provider: 'primary', model: 'm1', ok: false, status: 'RATE_LIMIT', httpStatus: 429, latencyMs: 12 }, { provider: 'backup', model: 'm2', ok: true, latencyMs: 20 }] }], summary: null }
+    : EMPTY_STATE })
+  const { Panel, hooks } = mountPanel(fetchImpl)
+  let tree = render(Panel, hooks)
+  runEffects(hooks)
+  await tick()
+  tree = render(Panel, hooks)
+  click(tree, '日志')
+  tree = render(Panel, hooks)
+  walk(tree).buttons.filter((button) => button.label === '刷新').at(-1).node.props.onClick()
+  await tick()
+  tree = render(Panel, hooks)
+  const text = walk(tree).text
+  assert.match(text, /primary \/ m1.*RATE_LIMIT.*HTTP 429/)
+  assert.match(text, /backup \/ m2.*成功/)
+})
+
+test('statistics page renders totals and provider breakdown', async () => {
+  const calls = []
+  const fetchImpl = async (url) => {
+    calls.push(url)
+    return { ok: true, status: 200, json: async () => url.includes('/stats')
+      ? { ok: true, range: 'all', summary: { calls: 3, ok: 2, failed: 1, failovers: 1, inputTokens: 42, outputTokens: 9, providers: [{ id: 'source-a', attempts: 4, failedAttempts: 2, finalCalls: 2, inputTokens: 42, outputTokens: 9 }], models: [{ id: 'unified', calls: 3, inputTokens: 42, outputTokens: 9 }] } }
+      : EMPTY_STATE }
+  }
+  const { Panel, hooks } = mountPanel(fetchImpl)
+  let tree = render(Panel, hooks)
+  runEffects(hooks)
+  await tick()
+  tree = render(Panel, hooks)
+  click(tree, '故障转移统计')
+  tree = render(Panel, hooks)
+  walk(tree).buttons.filter((button) => button.label === '刷新').at(-1).node.props.onClick()
+  await tick()
+  tree = render(Panel, hooks)
+  assert.ok(calls.includes('/api/apiswitch/stats?range=all'))
+  assert.match(walk(tree).text, /source-a/)
+  assert.match(walk(tree).text, /unified/)
+  assert.match(walk(tree).text, /42 \/ 9/)
+})
+
+test('embedded DSH profile page can render its initial loading state', () => {
+  const { sandbox, React, hooks } = loadClient()
+  let saved
+  const ui = sandbox.createAPISwitchProfileUI(() => React, () => ({ range: 'custom', from: '2026-01-01', to: '2026-12-31' }), (value) => { saved = value })
+  assert.doesNotThrow(() => render(ui.ProfilePage, hooks))
+  const persist = hooks.effects.find((effect) => String(effect).includes('saveRange'))
+  assert.ok(persist)
+  persist()
+  assert.equal(saved.range, 'custom')
+  assert.equal(saved.from, '2026-01-01')
+  assert.equal(saved.to, '2026-12-31')
+})
+
+test('DSH usage separates APISwitch, direct routes and missing attribution without double counting', () => {
+  const { sandbox } = loadClient()
+  const snapshot = { daily: [
+    { date: '2026-12-08', tokens: 65, slots: [
+      [0, 'apiswitch', 'm1', '', 10, 5, 0, 5],
+      [0, 'sensenova', 'm1', '', 15, 0, 5, 10],
+      [0, 'unknown', 'm1', '', 3, 0, 0, 2]
+    ] },
+    { date: '2026-12-07', tokens: 40, slots: [[0, 'apiswitch', 'm1', '', 40, 0, 0, 0]] }
+  ] }
+  const result = sandbox.splitDSHUsage(snapshot, 'custom', '2026-12-08', '2026-12-08', 'apiswitch', new Date(2026, 11, 8, 12))
+  assert.equal(result.relay.total, 20)
+  assert.equal(result.direct.total, 30)
+  assert.equal(result.unattributed, 15)
+  assert.equal(result.relay.total + result.direct.total + result.unattributed, 65)
+  assert.equal(result.relay.cacheRead, 5)
+  assert.equal(result.direct.cacheWrite, 5)
+  assert.equal(result.direct.providers[0].id, 'sensenova')
+  assert.equal(result.direct.models[0].id, 'm1')
+  assert.equal(result.direct.models[0].total, 30)
+})
+
+test('original provider usage includes routed calls under the real provider once', () => {
+  const { sandbox } = loadClient()
+  const snapshot = { daily: [{ date: '2026-12-08', tokens: 90, slots: [
+    [0, 'apiswitch', 'm', '', 35, 5, 0, 10],
+    [0, 'sensenova', 'm', '', 25, 5, 0, 10]
+  ] }] }
+  const split = sandbox.splitDSHUsage(snapshot, 'custom', '2026-12-08', '2026-12-08', 'apiswitch', new Date(2026, 11, 8, 12))
+  const relay = { inputTokens: 35, outputTokens: 10, cacheReadTokens: 5, cacheWriteTokens: 0, daily: [{ date: '2026-12-08', total: 50 }], upstreamModels: [{ id: 'm', total: 50 }],
+    providers: [{ id: 'dsh-sensenova', inputTokens: 35, outputTokens: 10, cacheReadTokens: 5, cacheWriteTokens: 0, usageReported: 1 }] }
+  const config = [{ id: 'dsh-sensenova', dshProvider: 'sensenova', label: '商汤' }]
+  const original = sandbox.originalProviderUsage(split.direct, relay, config)
+  const routed = sandbox.relayUsage(relay, config)
+  assert.equal(routed.total, 50)
+  assert.equal(routed.providers[0].label, '商汤')
+  assert.equal(original.total, 90)
+  assert.equal(original.providers.length, 1)
+  assert.equal(original.providers[0].id, 'sensenova')
+  assert.equal(original.providers[0].total, 90)
+  assert.equal(original.daily[0].total, 90)
+  assert.equal(original.models[0].id, 'm')
+  assert.equal(original.models[0].total, 90)
+})
+
+test('usage calendar respects fixed dates and distinguishes missing from reported zero', () => {
+  const { sandbox } = loadClient()
+  const now = new Date(2026, 11, 9, 12)
+  const cells = sandbox.usageCalendar([{ date: '2026-12-07', total: 20 }, { date: '2026-12-09', total: 0 }], 'custom', '2026-12-07', '2026-12-09', now)
+  assert.deepEqual(Array.from(cells, (cell) => [cell.date, cell.total]), [['2026-12-07', 20], ['2026-12-08', null], ['2026-12-09', 0]])
+  assert.equal(sandbox.usageCalendar([], 'all', '', '', now).length, 84)
+})
+
+test('routed and original usage open as separate pages', () => {
+  const { Panel, hooks } = mountPanel()
+  let tree = render(Panel, hooks)
+  click(tree, '中转用量')
+  tree = render(Panel, hooks)
+  assert.equal(tree.children.at(-1).props.mode, 'relay')
+  click(tree, '供应商用量')
+  tree = render(Panel, hooks)
+  assert.equal(tree.children.at(-1).props.mode, 'original')
+})
+
+test('usage dashboards render activity, token composition, models and providers', () => {
+  const { module } = loadClient()
+  module.apply(makeCtx().ctx)
+  const date = new Date()
+  const key = [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-')
+  const summary = { calls: 1, usageReported: 1, inputTokens: 35, outputTokens: 10, cacheReadTokens: 5, cacheWriteTokens: 0,
+    daily: [{ date: key, total: 50 }], upstreamModels: [{ id: 'relay-model', total: 50 }],
+    providers: [{ id: 'dsh-sensenova', inputTokens: 35, outputTokens: 10, cacheReadTokens: 5, cacheWriteTokens: 0, usageReported: 1 }] }
+  const common = { range: 'all', from: key, to: key, providerId: 'apiswitch', providers: [{ id: 'dsh-sensenova', dshProvider: 'sensenova', label: '商汤' }], relayData: { range: 'all', summary }, onRefresh() {} }
+  const routed = walk(module._DshUsagePane({ ...common, mode: 'relay' })).text
+  for (const label of ['用量日历', 'Token 构成', '模型分布', '供应商分布', 'relay-model', '商汤']) assert.ok(routed.includes(label), label)
+  const original = walk(module._DshUsagePane({ ...common, mode: 'original', snapshotState: { snapshot: { daily: [{ date: key, tokens: 90, slots: [[0, 'apiswitch', 'relay-model', '', 35, 5, 0, 10], [0, 'sensenova', 'direct-model', '', 25, 5, 0, 10]] }] } } })).text
+  assert.ok(original.includes('供应商用量'))
+  assert.ok(original.includes('direct-model'))
+  assert.ok(original.includes('relay-model'))
+})
+
+test('statistics range survives reopening on the same device', () => {
+  const data = new Map()
+  const storage = { getItem: (key) => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) }
+  const first = mountPanel(undefined, storage)
+  let tree = render(first.Panel, first.hooks)
+  click(tree, '故障转移统计')
+  tree = render(first.Panel, first.hooks)
+  const find = (node, type) => {
+    if (!node || typeof node !== 'object') return undefined
+    if (Array.isArray(node)) return node.map((child) => find(child, type)).find(Boolean)
+    if (typeof node.type === 'function') return find(node.type(Object.assign({}, node.props, { children: node.children })), type)
+    if (node.type === type) return node
+    return find(node.children, type)
+  }
+  find(tree, 'select').props.onChange({ target: { value: 'week' } })
+  assert.equal(JSON.parse(data.get('apiswitch.stats.range.v1')).range, 'week')
+  const reopened = mountPanel(undefined, storage)
+  tree = render(reopened.Panel, reopened.hooks)
+  click(tree, '故障转移统计')
+  tree = render(reopened.Panel, reopened.hooks)
+  assert.equal(find(tree, 'select').props.value, 'week')
+})
+
+
+test('reference dashboard attributes relay usage to upstream without duplicating DSH route', () => {
+  const { sandbox } = loadClient()
+  const date = new Date(2026, 11, 8, 12)
+  const hour = Math.floor(date.getTime() / 3600000)
+  const snapshot = { daily: [{ date: '2026-12-08', slots: [
+    [hour, 'apiswitch', 'unified', 'project', 100, 0, 0, 0],
+    [hour, 'sense', 'model', 'project', 20, 5, 0, 5]
+  ] }] }
+  const relay = { usageSlots: [[hour, 'p1', 'model', '', 60, 20, 0, 20]] }
+  const providers = [{ id: 'p1', dshProvider: 'sense' }]
+  const raw = sandbox.projectUsageSnapshot(snapshot, relay, providers, 'apiswitch', 'original')
+  const routed = sandbox.projectUsageSnapshot(snapshot, relay, providers, 'apiswitch', 'relay')
+  assert.equal(raw.totals.tokens, 130)
+  assert.equal(raw.daily[0].byProvider.sense, 130)
+  assert.equal(raw.daily[0].byProvider.apiswitch, undefined)
+  assert.equal(raw.daily[0].byProject.project, 30)
+  assert.equal(routed.totals.tokens, 100)
+  assert.equal(routed.daily[0].byProvider.sense, 100)
 })

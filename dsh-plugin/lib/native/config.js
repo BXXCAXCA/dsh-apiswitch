@@ -44,11 +44,13 @@ export function logPath(home) {
 function normalizeProvider(raw, index) {
   const id = typeof raw?.id === 'string' ? raw.id.trim() : ''
   if (id.length === 0) throw new Error(`provider #${index + 1} is missing an id`)
+  const dshProvider = typeof raw?.dshProvider === 'string' ? raw.dshProvider.trim() : ''
   const baseUrl = typeof raw?.baseUrl === 'string' ? raw.baseUrl.trim().replace(/\/+$/, '') : ''
-  if (!/^https?:\/\//.test(baseUrl)) throw new Error(`provider "${id}" needs an http(s) baseUrl`)
+  if (!dshProvider && !/^https?:\/\//.test(baseUrl)) throw new Error(`provider "${id}" needs an http(s) baseUrl`)
   const models = Array.isArray(raw?.models) ? raw.models : []
   return {
     id,
+    ...(dshProvider ? { dshProvider } : {}),
     label: typeof raw?.label === 'string' && raw.label.trim().length > 0 ? raw.label.trim() : id,
     baseUrl,
     apiKey: typeof raw?.apiKey === 'string' ? raw.apiKey.trim() : '',
@@ -105,7 +107,7 @@ export function defaultConfig() {
     providerId: DEFAULT_PROVIDER_ID,
     displayName: 'APISwitch',
     gateway: { enabled: true, port: 0, token: '' },
-    routing: { attempts: 3, cooldownMs: 30000, failureThreshold: 2 },
+    routing: { cooldownMs: 30000, failureThreshold: 2 },
     providers: [],
     unifiedModels: []
   }
@@ -141,7 +143,6 @@ export function normalizeConfig(raw) {
       token: typeof raw?.gateway?.token === 'string' ? raw.gateway.token.trim() : ''
     },
     routing: {
-      attempts: clamp(positiveInt(raw?.routing?.attempts, base.routing.attempts), 1, 10),
       cooldownMs: clamp(positiveInt(raw?.routing?.cooldownMs, base.routing.cooldownMs), 0, 3600000),
       failureThreshold: clamp(positiveInt(raw?.routing?.failureThreshold, base.routing.failureThreshold), 1, 20)
     },

@@ -19,7 +19,7 @@ export class UpstreamError extends Error {
 
 /** Whether an HTTP status is worth another candidate. */
 export function isRetryableStatus(status) {
-  return status === 408 || status === 409 || status === 425 || status === 429 || status >= 500
+  return status === 401 || status === 403 || status === 404 || status === 408 || status === 409 || status === 425 || status === 429 || status >= 500
 }
 
 /** HTTP status → a short code the console and logs can group on. */
@@ -90,7 +90,7 @@ export async function* streamChat(provider, request, options = {}) {
         signal: watchdog.signal
       })
     } catch (error) {
-      throw networkFailure(error, signal)
+      throw networkFailure(error, signal, watchdog.signal)
     }
     if (!response.ok) {
       const text = await safeText(response)
@@ -210,22 +210,22 @@ export async function* readSse(stream, watchdog, callerSignal) {
       try {
         result = await reader.read()
       } catch (error) {
-        throw networkFailure(error, callerSignal)
+        throw networkFailure(error, callerSignal, watchdog.signal)
       }
       if (result.done === true) break
       watchdog.touch()
       buffer += decoder.decode(result.value, { stream: true })
-      let boundary = buffer.indexOf('\n\n')
-      while (boundary >= 0) {
-        const block = buffer.slice(0, boundary)
-        buffer = buffer.slice(boundary + 2)
+      let boundary = /\r?\n\r?\n/.exec(buffer)
+      while (boundary !== null) {
+        const block = buffer.slice(0, boundary.index)
+        buffer = buffer.slice(boundary.index + boundary[0].length)
         const payload = block
           .split(/\r?\n/)
           .filter((line) => line.startsWith('data:'))
           .map((line) => line.slice(5).trimStart())
           .join('\n')
         if (payload.length > 0) yield payload
-        boundary = buffer.indexOf('\n\n')
+        boundary = /\r?\n\r?\n/.exec(buffer)
       }
     }
     buffer += decoder.decode()
@@ -298,8 +298,11 @@ function abortFailure(signal) {
   return new UpstreamError('request aborted', { code: 'ABORTED', retryable: false, body: String(signal?.reason ?? '') })
 }
 
-function networkFailure(error, signal) {
+function networkFailure(error, signal, watchdogSignal) {
   if (signal?.aborted === true) return abortFailure(signal)
+  if (watchdogSignal?.aborted === true && watchdogSignal.reason?.code === 'IDLE_TIMEOUT') {
+    return new UpstreamError('upstream stream went idle', { code: 'TIMEOUT', retryable: true })
+  }
   const code = error?.name === 'TimeoutError' ? 'TIMEOUT' : 'NETWORK'
   return new UpstreamError(error?.message ?? 'upstream request failed', { code, retryable: true })
 }

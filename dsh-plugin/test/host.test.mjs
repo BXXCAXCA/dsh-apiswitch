@@ -30,6 +30,8 @@ function fakeContext() {
       return dispose
     },
     llm: {
+      listProviders() { return [{ id: 'apiswitch', name: 'APISwitch' }, { id: 'source', name: 'Source' }] },
+      async listModels() { return [{ id: 'test-model', name: 'Test Model' }] },
       registerAdapter(providers, adapter) {
         adapters.push({ providers, adapter })
         return { dispose() {} }
@@ -86,6 +88,8 @@ async function withPlugin(run, config = {}) {
   const { ctx, routes, adapters, disposeAll } = fakeContext()
   const info = await apply(ctx, { home, ...config })
   try {
+    // Cordis accepts an empty result or a disposer, not an arbitrary object.
+    assert.equal(info, undefined)
     await run({ routes, adapters, info, home })
   } finally {
     disposeAll()
@@ -113,11 +117,46 @@ test('apply registers the panel API on the web server', async () => {
     assert.deepEqual([...routes.keys()].sort(), [
       '/api/apiswitch/config',
       '/api/apiswitch/discover',
+      '/api/apiswitch/import-dsh',
       '/api/apiswitch/logs',
       '/api/apiswitch/probe',
-      '/api/apiswitch/state'
+      '/api/apiswitch/state',
+      '/api/apiswitch/stats'
     ])
     assert.equal(routes.get('/api/apiswitch/state').kind, 'exact')
+  })
+})
+
+test('statistics endpoint validates range and aggregates the retained logs', async () => {
+  await withPlugin(async ({ routes, home }) => {
+    const { appendRecord } = await import('../lib/native/logs.js')
+    await appendRecord(home, { model: 'unified', provider: 'up', ok: true, usage: { inputTokens: 11, outputTokens: 4 } })
+    const route = routes.get('/api/apiswitch/stats')
+    const result = await invoke(route, { url: '/api/apiswitch/stats?range=today' })
+    const body = JSON.parse(result.body)
+    assert.equal(body.range, 'today')
+    assert.equal(body.summary.calls, 1)
+    assert.equal(body.summary.inputTokens, 11)
+    assert.equal((await invoke(route, { url: '/api/apiswitch/stats?range=bad' })).status, 400)
+    assert.equal((await invoke(route, { url: '/api/apiswitch/stats?range=custom&from=2026-02-30&to=2026-03-02' })).status, 400)
+    assert.equal((await invoke(route, { url: '/api/apiswitch/stats?range=custom&from=2026-12-09&to=2026-12-08' })).status, 400)
+    const custom = await invoke(route, { url: '/api/apiswitch/stats?range=custom&from=2020-01-01&to=2099-12-31' })
+    assert.equal(JSON.parse(custom.body).summary.calls, 1)
+  })
+})
+
+test('DSH import reuses source routes and is idempotent', async () => {
+  await withPlugin(async ({ routes }) => {
+    const route = routes.get('/api/apiswitch/import-dsh')
+    const call = () => invoke(route, { method: 'POST', body: '{}' })
+    const first = JSON.parse((await call()).body)
+    const second = JSON.parse((await call()).body)
+    assert.equal(first.models, 1)
+    assert.equal(second.models, 0)
+    const state = JSON.parse((await invoke(routes.get('/api/apiswitch/state'))).body)
+    assert.equal(state.config.providers.length, 1)
+    assert.equal(state.config.providers[0].dshProvider, 'source')
+    assert.equal(state.config.providers[0].models[0].id, 'test-model')
   })
 })
 

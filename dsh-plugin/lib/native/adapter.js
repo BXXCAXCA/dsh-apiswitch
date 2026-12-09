@@ -9,6 +9,8 @@
 import { modelCatalog, resolveModelEntry } from './models.js'
 import { toWireMessages, toWireTools } from './wire.js'
 import { toHarnessChunks } from './chunks.js'
+import { planAttempts, noteFailure, noteSuccess } from './routing.js'
+import { MAX_CANDIDATE_RETRIES } from './engine.js'
 
 /** Empty catalog label fallback: the id is always a usable display name. */
 function labelOf(entry) {
@@ -32,7 +34,7 @@ function modelInfo(provider, id, entry) {
  * @param context - { getConfig(), engine } where getConfig() returns the current
  *   validated configuration and engine is a createEngine() result.
  */
-export function createAdapter({ getConfig, engine }) {
+export function createAdapter({ getConfig, engine, llm, providerId = 'apiswitch' }) {
   return {
     providerInfo(provider) {
       const config = getConfig()
@@ -62,6 +64,9 @@ export function createAdapter({ getConfig, engine }) {
         model: info,
         stream: (options) => {
           const callerSignal = options?.signal ?? signal
+          const entry = resolveModelEntry(getConfig(), model)
+          const hasDsh = entry?.record.candidates.some((candidate) => getConfig().providers.find((p) => p.id === candidate.provider)?.dshProvider)
+          if (hasDsh) return streamCandidates({ getConfig, engine, llm, providerId, model, entry, options, signal: callerSignal })
           const request = {
             model,
             messages: toWireMessages(options),
@@ -74,4 +79,96 @@ export function createAdapter({ getConfig, engine }) {
       }
     }
   }
+}
+
+async function* streamCandidates({ getConfig, engine, llm, providerId, model, entry, options, signal }) {
+  const config = getConfig()
+  const attempts = planAttempts(config, entry.record, engine.state)
+  const startedAt = Date.now()
+  let firstTokenMs = 0
+  let usage = null
+  let currentAttempt
+  let attempted = 0
+  const attemptDetails = []
+  const record = async (failure) => {
+    if (typeof engine.record !== 'function') return
+    await engine.record({
+      id: options?.requestId, model, provider: currentAttempt?.provider.id,
+      upstreamModel: currentAttempt?.model.id, ok: !failure,
+      status: failure?.code ?? 'ok', httpStatus: failure?.status ?? 0,
+      latencyMs: Date.now() - startedAt, firstTokenMs, attempts: attempted, attemptDetails, usage,
+      error: failure ? String(failure.message ?? '').slice(0, 500) : ''
+    })
+  }
+  let lastFailure = { message: 'no usable upstream', code: 'NO_UPSTREAM' }
+  candidates: for (let index = 0; index < attempts.length; index++) {
+    const attempt = attempts[index]
+    currentAttempt = attempt
+    attempted = index + 1
+    const source = attempt.provider.dshProvider
+    if (source === providerId) {
+      lastFailure = { message: 'recursive APISwitch route is not allowed', code: 'INVALID_REQUEST' }
+      attemptDetails.push({ provider: attempt.provider.id, model: attempt.model.id, ok: false, status: lastFailure.code, latencyMs: 0, afterOutput: false })
+      break
+    }
+    for (let retry = 0; retry <= MAX_CANDIDATE_RETRIES; retry++) {
+      const attemptStartedAt = Date.now()
+      usage = null
+      const buffered = []
+      let emitted = false
+      let terminal = false
+      let failure
+      try {
+        const stream = source
+          ? llm.stream({ ...options, provider: source, model: attempt.model.id, signal })
+          : toHarnessChunks(engine.stream({ model: attempt.provider.id + '/' + attempt.model.id, messages: toWireMessages(options), tools: toWireTools(options?.tools), signal, suppressLog: true, suppressHealth: true, maxRetries: 0 }), { signal })
+        for await (const chunk of stream) {
+          if (chunk?.type === 'usage') usage = chunk.usage ?? null
+          if (chunk?.type === 'finish') {
+            terminal = true
+            if (chunk.reason?.kind === 'error' || chunk.reason?.kind === 'aborted') {
+              failure = chunk.reason.failure ?? { message: 'upstream failed', code: 'SERVER' }
+              if (chunk.reason.kind === 'aborted') failure = { ...failure, code: 'ABORTED' }
+              if (emitted) {
+                if (!signal?.aborted && failure.code !== 'ABORTED') noteFailure(engine.state, attempt.key, config, Date.now(), failure)
+                attemptDetails.push({ provider: attempt.provider.id, model: attempt.model.id, ok: false, status: failure.code ?? 'ERROR', httpStatus: failure.status ?? 0, retry, latencyMs: Date.now() - attemptStartedAt, afterOutput: true })
+                await record(failure)
+                yield chunk
+                return
+              }
+              break
+            }
+            noteSuccess(engine.state, attempt.key)
+            attemptDetails.push({ provider: attempt.provider.id, model: attempt.model.id, ok: true, status: 'ok', retry, latencyMs: Date.now() - attemptStartedAt })
+            await record()
+            for (const item of buffered) yield item
+            yield chunk
+            return
+          }
+          if (emitted) yield chunk
+          else {
+            buffered.push(chunk)
+            if (chunk?.type === 'text-delta' || chunk?.type === 'reasoning-delta' || chunk?.type === 'tool-call-delta' || chunk?.type === 'block-end') {
+              emitted = true
+              firstTokenMs = Date.now() - startedAt
+              for (const item of buffered) yield item
+              buffered.length = 0
+            }
+          }
+        }
+        if (!terminal) failure = { message: 'upstream stream ended without a terminal event', code: 'STREAM_CLOSED' }
+      } catch (error) {
+        failure = { message: String(error?.message ?? error), code: error?.code ?? 'SERVER' }
+      }
+      lastFailure = failure ?? lastFailure
+      attemptDetails.push({ provider: attempt.provider.id, model: attempt.model.id, ok: false, status: lastFailure.code ?? 'ERROR', httpStatus: lastFailure.status ?? 0, retry, latencyMs: Date.now() - attemptStartedAt, afterOutput: emitted })
+      const nonRetryable = signal?.aborted || ['ABORTED', 'INVALID_REQUEST', 'UNSUPPORTED_CONTENT', 'UNSUPPORTED_OPTION'].includes(lastFailure.code)
+      if (!emitted && !nonRetryable && retry < MAX_CANDIDATE_RETRIES) continue
+      if (!nonRetryable) noteFailure(engine.state, attempt.key, config, Date.now(), lastFailure)
+      if (emitted || nonRetryable || index === attempts.length - 1) break candidates
+      continue candidates
+    }
+  }
+  await record(lastFailure)
+  yield { type: 'finish', reason: signal?.aborted || lastFailure.code === 'ABORTED' ? { kind: 'aborted', failure: lastFailure } : { kind: 'error', failure: lastFailure } }
 }

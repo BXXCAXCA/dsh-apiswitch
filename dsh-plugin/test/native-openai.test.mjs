@@ -107,8 +107,28 @@ test('a stalled stream trips the idle watchdog', async () => {
   })
   try {
     const provider = { ...server.provider, timeoutMs: 120 }
-    await assert.rejects(collect(streamChat(provider, { model: 'm1', messages: [] })))
+    await assert.rejects(collect(streamChat(provider, { model: 'm1', messages: [] })), { code: 'TIMEOUT' })
   } finally {
+    await server.close()
+  }
+})
+
+test('CRLF SSE frames are delivered before the upstream closes, even across byte boundaries', async () => {
+  let finishResponse
+  const server = await upstream((req, res) => {
+    res.writeHead(200, { 'content-type': 'text/event-stream' })
+    res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'first' } }] }) + '\r\n\r')
+    setTimeout(() => res.write('\n'), 10)
+    finishResponse = () => res.end('data: ' + JSON.stringify({ choices: [{ delta: {}, finish_reason: 'stop' }] }) + '\r\n\r\ndata: [DONE]\r\n\r\n')
+  })
+  try {
+    const iterator = streamChat(server.provider, { model: 'm1', messages: [] })
+    const first = await iterator.next()
+    assert.equal(first.value.text, 'first')
+    finishResponse()
+    assert.equal((await collect(iterator)).at(-1).kind, 'finish')
+  } finally {
+    finishResponse?.()
     await server.close()
   }
 })

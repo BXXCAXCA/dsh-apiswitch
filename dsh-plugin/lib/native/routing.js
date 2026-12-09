@@ -53,7 +53,7 @@ export function isCooling(state, key, now) {
 
 /**
  * Attempts to make for one call: every healthy candidate first, then the
- * cooling ones as a last resort, capped by `config.routing.attempts`.
+ * cooling ones as a last resort. A 429 cooldown is respected even as a last resort.
  *
  * A cooling upstream is not removed outright: if every candidate is cooling,
  * failing the call without a single request would be worse than trying the
@@ -65,10 +65,11 @@ export function planAttempts(config, unified, state, now = Date.now()) {
   const cooling = []
   for (const candidate of candidates) {
     const key = candidateKey(candidate.provider.id, candidate.model.id)
+    if ((state.failures.get(key)?.rateLimitUntil ?? 0) > now) continue
     ;(isCooling(state, key, now) ? cooling : healthy).push({ ...candidate, key })
   }
   cooling.sort((left, right) => (state.failures.get(left.key)?.until ?? 0) - (state.failures.get(right.key)?.until ?? 0))
-  return [...healthy, ...cooling].slice(0, config.routing.attempts)
+  return [...healthy, ...cooling]
 }
 
 /** Record a successful call: the candidate is healthy again. */
@@ -80,16 +81,31 @@ export function noteSuccess(state, key) {
  * Record a failed call. Returns true when the candidate has just tripped its
  * cooldown, which is what the caller logs and surfaces in diagnostics.
  */
-export function noteFailure(state, key, config, now = Date.now()) {
+export function noteFailure(state, key, config, now = Date.now(), failure) {
   const previous = state.failures.get(key)
   const count = (previous?.count ?? 0) + 1
-  const tripped = count >= config.routing.failureThreshold
+  const rateLimited = failure?.code === 'RATE_LIMIT' || failure?.status === 429
+  const rateLimitCount = (previous?.rateLimitCount ?? 0) + (rateLimited ? 1 : 0)
+  const tripped = rateLimited || count >= config.routing.failureThreshold
+  const until = rateLimited ? rateLimitDeadline(now, rateLimitCount) : now + config.routing.cooldownMs
   state.failures.set(key, {
     count,
-    until: tripped ? now + config.routing.cooldownMs : 0,
+    rateLimitCount,
+    rateLimitUntil: rateLimited ? Math.max(until, previous?.rateLimitUntil ?? 0) : previous?.rateLimitUntil ?? 0,
+    until: tripped ? Math.max(until, previous?.until ?? 0) : 0,
     at: now
   })
   return tripped
+}
+
+/** Escalate repeated 429s for the same candidate; success resets the sequence. */
+export function rateLimitDeadline(now, count) {
+  const durations = [60000, 300000, 1800000, 3600000, 18000000, null, 86400000, 604800000]
+  const duration = durations[Math.min(Math.max(1, count), durations.length) - 1]
+  if (duration !== null) return now + duration
+  const next = new Date(now)
+  next.setHours(24, 0, 0, 0)
+  return next.getTime()
 }
 
 /** Health snapshot for the console. */

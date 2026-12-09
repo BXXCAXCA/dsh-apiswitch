@@ -3,6 +3,8 @@ import test from 'node:test'
 import { toWireMessages, toWireTools, IMAGE_PLACEHOLDER } from '../lib/native/wire.js'
 import { toHarnessChunks, toHarnessUsage, harnessCode, harnessFailure } from '../lib/native/chunks.js'
 import { createAdapter } from '../lib/native/adapter.js'
+import { createEngine } from '../lib/native/engine.js'
+import { normalizeConfig } from '../lib/native/config.js'
 
 const config = {
   displayName: 'APISwitch',
@@ -179,4 +181,137 @@ test('adapter: catalog, model info and a prepared call reach the engine', async 
   assert.equal(captured.model, 'smart')
   assert.deepEqual(captured.messages, [{ role: 'system', content: 'sys' }, { role: 'user', content: 'go' }])
   assert.deepEqual(chunks.at(-1).reason, { kind: 'stop' })
+})
+
+test('imported DSH routes reuse the original adapter and fail over before output', async () => {
+  const cfg = normalizeConfig({
+    routing: { attempts: 2, failureThreshold: 1 },
+    providers: [
+      { id: 'dsh-a', dshProvider: 'a', models: [{ id: 'a-model' }] },
+      { id: 'dsh-b', dshProvider: 'b', models: [{ id: 'b-model' }] }
+    ],
+    unifiedModels: [{ id: 'fallback', candidates: [{ provider: 'dsh-a', model: 'a-model' }, { provider: 'dsh-b', model: 'b-model' }] }]
+  })
+  const seen = []
+  const records = []
+  const llm = { async *stream(options) {
+    seen.push([options.provider, options.model, options.messages[0].content[0].text])
+    if (options.provider === 'a') {
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'AUTH', message: 'bad key' } } }
+      return
+    }
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'text-delta', index: 0, text: 'answer' }
+    yield { type: 'block-end', index: 0, block: { type: 'text', text: 'answer' } }
+    yield { type: 'usage', usage: { inputTokens: 4, outputTokens: 2, totalTokens: 6 } }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  } }
+  const engine = createEngine({ getConfig: () => cfg, append: async (_home, record) => records.push(record) })
+  const adapter = createAdapter({ getConfig: () => cfg, engine, llm })
+  const prepared = await adapter.prepareCall('apiswitch', 'fallback')
+  const chunks = []
+  for await (const chunk of prepared.stream({ messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }] })) chunks.push(chunk)
+  assert.deepEqual(seen, [...Array.from({ length: 4 }, () => ['a', 'a-model', 'hello']), ['b', 'b-model', 'hello']])
+  assert.equal(chunks.find((chunk) => chunk.type === 'text-delta').text, 'answer')
+  assert.equal(chunks.at(-1).reason.kind, 'stop')
+  assert.ok(engine.state.failures.get('dsh-a/a-model').until > Date.now())
+  assert.equal(records.length, 1)
+  assert.equal(records[0].model, 'fallback')
+  assert.equal(records[0].provider, 'dsh-b')
+  assert.equal(records[0].attempts, 2)
+  assert.equal(records[0].ok, true)
+  assert.equal(records[0].usage.totalTokens, 6)
+  assert.deepEqual(records[0].attemptDetails.map((item) => [item.provider, item.ok, item.status]), [
+    ...Array.from({ length: 4 }, () => ['dsh-a', false, 'AUTH']), ['dsh-b', true, 'ok']
+  ])
+})
+
+test('an imported DSH route is not switched after it emits content', async () => {
+  const cfg = normalizeConfig({
+    providers: [{ id: 'dsh-a', dshProvider: 'a', models: [{ id: 'm' }] }, { id: 'dsh-b', dshProvider: 'b', models: [{ id: 'm' }] }],
+    unifiedModels: [{ id: 'fallback', candidates: [{ provider: 'dsh-a', model: 'm' }, { provider: 'dsh-b', model: 'm' }] }]
+  })
+  const seen = []
+  const records = []
+  const llm = { async *stream(options) {
+    seen.push(options.provider)
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'text-delta', index: 0, text: 'partial' }
+    yield { type: 'finish', reason: { kind: 'error', failure: { code: 'TRANSPORT', message: 'disconnected' } } }
+  } }
+  const engine = createEngine({ getConfig: () => cfg, append: async (_home, record) => records.push(record) })
+  const prepared = await createAdapter({ getConfig: () => cfg, engine, llm }).prepareCall('apiswitch', 'fallback')
+  const chunks = []
+  for await (const chunk of prepared.stream({ messages: [] })) chunks.push(chunk)
+  assert.deepEqual(seen, ['a'])
+  assert.equal(chunks.at(-1).reason.failure.code, 'TRANSPORT')
+  assert.equal(records.length, 1)
+  assert.equal(records[0].ok, false)
+  assert.equal(records[0].status, 'TRANSPORT')
+  assert.equal(records[0].attemptDetails[0].afterOutput, true)
+})
+
+test('DSH failover can reach a fifth candidate despite a legacy limit of three', async () => {
+  const providers = Array.from({ length: 5 }, (_, index) => ({ id: 'dsh-p' + index, dshProvider: 'p' + index, models: [{ id: 'm' }] }))
+  const cfg = normalizeConfig({ routing: { attempts: 3 }, providers, unifiedModels: [{ id: 'fallback', candidates: providers.map((p) => ({ provider: p.id, model: 'm' })) }] })
+  const tried = []
+  const llm = { async *stream(options) {
+    tried.push(options.provider)
+    if (options.provider !== 'p4') {
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', message: 'unavailable' } } }
+      return
+    }
+    yield { type: 'block-start', index: 0, blockType: 'text' }
+    yield { type: 'text-delta', index: 0, text: 'fifth works' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  } }
+  const engine = createEngine({ getConfig: () => cfg, logEnabled: false })
+  const prepared = await createAdapter({ getConfig: () => cfg, engine, llm }).prepareCall('apiswitch', 'fallback')
+  const chunks = []
+  for await (const chunk of prepared.stream({ messages: [] })) chunks.push(chunk)
+  assert.deepEqual(tried, ['p0', 'p1', 'p2', 'p3'].flatMap((id) => Array(4).fill(id)).concat('p4'))
+  assert.equal(chunks.find((chunk) => chunk.type === 'text-delta').text, 'fifth works')
+  assert.equal(chunks.at(-1).reason.kind, 'stop')
+})
+
+test('DSH 429 retries three times before applying one cooldown and failing over', async () => {
+  const cfg = normalizeConfig({ providers: [{ id: 'dsh-a', dshProvider: 'a', models: [{ id: 'm' }] }, { id: 'dsh-b', dshProvider: 'b', models: [{ id: 'm' }] }], unifiedModels: [{ id: 'fallback', candidates: [{ provider: 'dsh-a', model: 'm' }, { provider: 'dsh-b', model: 'm' }] }] })
+  const seen = []
+  const llm = { async *stream(options) {
+    seen.push(options.provider)
+    if (options.provider === 'a') {
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'RATE_LIMIT', message: 'limited' } } }
+      return
+    }
+    yield { type: 'text-delta', index: 0, text: 'ok' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  } }
+  const engine = createEngine({ getConfig: () => cfg, logEnabled: false })
+  const prepared = await createAdapter({ getConfig: () => cfg, engine, llm }).prepareCall('apiswitch', 'fallback')
+  for await (const _ of prepared.stream({ messages: [] })) void _
+  assert.deepEqual(seen, ['a', 'a', 'a', 'a', 'b'])
+  assert.equal(engine.state.failures.get('dsh-a/m').rateLimitCount, 1)
+  assert.ok(engine.state.failures.get('dsh-a/m').rateLimitUntil > Date.now())
+})
+
+test('a successful retry does not switch or apply cooldown', async () => {
+  const cfg = normalizeConfig({ providers: [{ id: 'dsh-a', dshProvider: 'a', models: [{ id: 'm' }] }, { id: 'dsh-b', dshProvider: 'b', models: [{ id: 'm' }] }], unifiedModels: [{ id: 'fallback', candidates: [{ provider: 'dsh-a', model: 'm' }, { provider: 'dsh-b', model: 'm' }] }] })
+  let calls = 0
+  const llm = { async *stream(options) {
+    assert.equal(options.provider, 'a')
+    calls++
+    if (calls < 3) {
+      yield { type: 'finish', reason: { kind: 'error', failure: { code: 'RATE_LIMIT', message: 'limited' } } }
+      return
+    }
+    yield { type: 'text-delta', index: 0, text: 'ok' }
+    yield { type: 'finish', reason: { kind: 'stop' } }
+  } }
+  const engine = createEngine({ getConfig: () => cfg, logEnabled: false })
+  const prepared = await createAdapter({ getConfig: () => cfg, engine, llm }).prepareCall('apiswitch', 'fallback')
+  const chunks = []
+  for await (const chunk of prepared.stream({ messages: [] })) chunks.push(chunk)
+  assert.equal(calls, 3)
+  assert.equal(chunks.at(-1).reason.kind, 'stop')
+  assert.equal(engine.state.failures.size, 0)
 })
