@@ -70,11 +70,11 @@ window.__ModuleLoader__.load({
       'tab.stats': '统计',
       'tab.profile': '用量统计',
       'stats.apiswitch': '故障转移统计',
-      'stats.profileSource': 'DSH 用量由 dsh-profile-stats 提供；请保持该插件启用。',
+      'stats.profileSource': 'DSH 用量由 APISwitch 读取本机会话计算。',
       'stats.relay': '中转用量',
       'stats.direct': '供应商用量',
       'stats.relaySource': '中转用量来自 APISwitch 保留日志，按实际最终供应商归集；缺少用量的记录不计入 Token。',
-      'stats.rawSource': '原始用量按供应商合并直接调用与 APISwitch 中转；中转用量是原始用量的一部分，请勿将两个模块相加。需启用 dsh-profile-stats。',
+      'stats.rawSource': '原始用量按供应商合并直接调用与 APISwitch 中转；中转用量是原始用量的一部分，请勿将两个模块相加。',
       'stats.reported': '已记录用量的请求：{reported} / {calls}',
       'stats.unattributed': '无法归属',
       'stats.splitHint': '中转用量展示 APISwitch 实际使用的供应商；原始用量将中转和其他调用归入原供应商。',
@@ -83,7 +83,7 @@ window.__ModuleLoader__.load({
       'stats.cacheRead': '缓存读取',
       'stats.cacheWrite': '缓存写入',
       'stats.loadingProfile': '正在读取 DSH 用量…',
-      'stats.profileError': '无法读取 DSH 用量，请确认 dsh-profile-stats 已启用。',
+      'stats.profileError': '无法读取 DSH 用量，请检查本机会话服务。',
       'stats.profileScanning': 'DSH 会话仍在扫描，统计暂未完整。',
       'stats.overview': '用量概览',
       'stats.recorded': '已记录 Token',
@@ -274,11 +274,11 @@ window.__ModuleLoader__.load({
       'tab.stats': 'Statistics',
       'tab.profile': 'Usage',
       'stats.apiswitch': 'Failover stats',
-      'stats.profileSource': 'DSH usage is provided by dsh-profile-stats; keep that plugin enabled.',
+      'stats.profileSource': 'DSH usage is calculated from local sessions by APISwitch.',
       'stats.relay': 'APISwitch routed usage',
       'stats.direct': 'Original provider usage',
       'stats.relaySource': 'Routed usage comes from retained APISwitch logs and is attributed to the final provider; requests with missing usage are excluded from token totals.',
-      'stats.rawSource': 'Original usage combines direct and APISwitch calls by provider. Routed usage is a subset; do not add the two cards. Requires dsh-profile-stats.',
+      'stats.rawSource': 'Original usage combines direct and APISwitch calls by provider. Routed usage is a subset; do not add the two cards.',
       'stats.reported': 'Requests with recorded usage: {reported} / {calls}',
       'stats.unattributed': 'Unattributed',
       'stats.splitHint': 'Routed usage shows the providers used by APISwitch; original usage combines routed and other calls under the original providers.',
@@ -287,7 +287,7 @@ window.__ModuleLoader__.load({
       'stats.cacheRead': 'Cache read',
       'stats.cacheWrite': 'Cache write',
       'stats.loadingProfile': 'Loading DSH usage…',
-      'stats.profileError': 'Cannot load DSH usage. Make sure dsh-profile-stats is enabled.',
+      'stats.profileError': 'Cannot load DSH usage. Check the local session service.',
       'stats.profileScanning': 'DSH sessions are still being scanned; totals are incomplete.',
       'stats.overview': 'Usage overview',
       'stats.recorded': 'Recorded tokens',
@@ -2528,14 +2528,14 @@ function createAPISwitchProfileUI(require, readSaved, saveRange) {
     const useRef = React.useRef
     const useLayoutEffect = React.useLayoutEffect || React.useEffect
 
-    const NS = 'dsh-profile-stats'
-    const SNAPSHOT_URL = '/api/dsh-profile-stats/snapshot'
-    const REFRESH_URL = '/api/dsh-profile-stats/refresh'
-    const UPDATE_URL = '/api/dsh-profile-stats/update'
-    const ALIAS_URL = '/api/dsh-profile-stats/alias'
-    const BILLING_URL = '/api/dsh-profile-stats/billing'
+    const NS = 'apiswitch-profile-stats'
+    const SNAPSHOT_URL = '/api/apiswitch/profile/snapshot'
+    const REFRESH_URL = '/api/apiswitch/profile/refresh'
+    const UPDATE_URL = '/api/apiswitch/profile/update'
+    const ALIAS_URL = '/api/apiswitch/profile/alias'
+    const BILLING_URL = '/api/apiswitch/profile/billing'
     const PANEL_ID = 'profile'
-    const STYLE_ID = 'dsh-profile-stats-style'
+    const STYLE_ID = 'apiswitch-profile-stats-style'
     /** 指标卡里的迷你柱：最近多少天。 */
     /** 活动图窗口：本周 + 之前 52 周。 */
     const ACTIVITY_WEEKS = 53
@@ -2795,7 +2795,7 @@ function createAPISwitchProfileUI(require, readSaved, saveRange) {
           try {
             listener()
           } catch (error) {
-            console.warn('[dsh-profile-stats] locale listener failed', error)
+            console.warn('[apiswitch-profile] locale listener failed', error)
           }
         }
       },
@@ -2866,7 +2866,7 @@ function createAPISwitchProfileUI(require, readSaved, saveRange) {
           try {
             locale.register(NS, id, dict)
           } catch (error) {
-            console.warn(`[dsh-profile-stats] 文案 ${id} 已注册，复用现有字典：`, error && error.message ? error.message : error)
+            console.warn(`[apiswitch-profile] 文案 ${id} 已注册，复用现有字典：`, error && error.message ? error.message : error)
           }
         }
         localeBridge.translate = locale.bind(NS)
@@ -2880,7 +2880,7 @@ function createAPISwitchProfileUI(require, readSaved, saveRange) {
         }
         return true
       } catch (error) {
-        console.warn('[dsh-profile-stats] 绑定文案失败：', error && error.message ? error.message : error)
+        console.warn('[apiswitch-profile] 绑定文案失败：', error && error.message ? error.message : error)
         return false
       }
     }
@@ -7085,7 +7085,7 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
             }
             reload()
           } catch (error) {
-            console.warn('[dsh-profile-stats] 保存计费方式失败：', error && error.message ? error.message : error)
+            console.warn('[apiswitch-profile] 保存计费方式失败：', error && error.message ? error.message : error)
             if (mounted.current) {
               setBillingEdits((current) => dropKey(current, id))
               setBillingErrors((current) => ({ ...current, [id]: errorReason(error) }))
@@ -7108,7 +7108,7 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
             }
             reload()
           } catch (error) {
-            console.warn('[dsh-profile-stats] 保存供应商名称失败：', error && error.message ? error.message : error)
+            console.warn('[apiswitch-profile] 保存供应商名称失败：', error && error.message ? error.message : error)
             if (mounted.current) setAliasEdits((current) => dropKey(current, id))
           }
         },
@@ -7122,7 +7122,7 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
             await postJson(ALIAS_URL, { provider: id, excluded: value })
             reload()
           } catch (error) {
-            console.warn('[dsh-profile-stats] 保存供应商删除状态失败：', error && error.message ? error.message : error)
+            console.warn('[apiswitch-profile] 保存供应商删除状态失败：', error && error.message ? error.message : error)
             if (mounted.current) setExcludedEdits((current) => dropKey(current, id))
           }
         },
@@ -7152,10 +7152,10 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
       // 导出文件名带上范围：自定义写起止日期，本月写年月
       const exportName =
         range === 'custom'
-          ? `dsh-profile-stats-${rangeWin.startKey}_${rangeWin.endKey}`
+          ? `apiswitch-usage-${rangeWin.startKey}_${rangeWin.endKey}`
           : range === 'month'
-            ? `dsh-profile-stats-month-${rangeWin.startKey.slice(0, 7)}-${todayKey}`
-            : `dsh-profile-stats-${range}-${todayKey}`
+            ? `apiswitch-usage-month-${rangeWin.startKey.slice(0, 7)}-${todayKey}`
+            : `apiswitch-usage-${range}-${todayKey}`
       const handleExport = (format) => {
         if (format === 'csv') {
           downloadFile(`${exportName}.csv`, 'text/csv;charset=utf-8', buildCsv(daily, rangeSummary, rangeWin.startKey, rangeWin.endKey))
@@ -7330,7 +7330,7 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
     function apply(ctx) {
       const slots = typeof ctx.get === 'function' ? ctx.get('slots') : ctx.slots
       if (!slots) {
-        console.warn('[dsh-profile-stats] slots 服务不可用，跳过个人主页注册')
+        console.warn('[apiswitch-profile] slots 服务不可用，跳过个人主页注册')
         return
       }
 
@@ -7340,7 +7340,7 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
             attachLocale(ctx)
           })
         } catch (error) {
-          console.warn('[dsh-profile-stats] 等待 locale 服务失败：', error && error.message ? error.message : error)
+          console.warn('[apiswitch-profile] 等待 locale 服务失败：', error && error.message ? error.message : error)
         }
       }
 

@@ -90,6 +90,10 @@ request:
 | GET | `/api/apiswitch/logs` | `?limit=200` |
 | GET | `/api/apiswitch/stats` | retained request statistics and date range |
 | GET | `/api/apiswitch/session-details` | matched session statistics; no conversation contents |
+| GET | `/api/apiswitch/profile/snapshot` | local DSH usage snapshot |
+| POST | `/api/apiswitch/profile/refresh` | rescan local sessions |
+| POST | `/api/apiswitch/profile/alias` | save provider display settings |
+| POST | `/api/apiswitch/profile/billing` | save provider billing settings |
 | POST | `/api/apiswitch/import-dsh` | import DSH providers and models |
 | POST | `/api/apiswitch/copy-provider` | `{ providerId }` |
 | POST | `/api/apiswitch/discover` | `{ providerId }` |
@@ -115,9 +119,9 @@ Set `gateway.token` in the panel to require `Authorization: Bearer <token>` for 
 The **中转用量** (routed usage) and **供应商用量** (provider usage) pages show
 APISwitch's retained requests by final provider, and direct DSH usage combined
 with APISwitch usage under the underlying provider. Routed usage is already part
-of provider usage; do not add the two totals. Provider usage requires an enabled
-[dsh-profile-stats](https://github.com/Lovenndme/dsh-profile-stats) plugin.
-Content categories are estimates; project and category details are available only
+of provider usage; do not add the two totals. APISwitch scans local DSH sessions itself; no separate statistics plugin is required.
+The content classification method is adapted from
+[dsh-profile-stats](https://github.com/Lovenndme/dsh-profile-stats); categories are estimates; project and category details are available only
 for records that can be reliably matched to local sessions. Retired logs, missing
 usage and incomplete matches can make history incomplete.
 

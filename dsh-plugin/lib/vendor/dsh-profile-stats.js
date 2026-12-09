@@ -14,11 +14,10 @@
  * 页面都重读几十 MB 日志；缓存丢了只是慢一次，不会出现和日志不一致的数字。
  *
  * 浏览器半区只走这几个同源路由：
- *   GET  /api/dsh-profile-stats/snapshot  当前快照（扫描中也会返回进度），唯一的数据来源；带 ETag，没变时回 304
- *   POST /api/dsh-profile-stats/refresh   请求立即重扫（点刷新按钮时用；平时由后台定时保鲜）
- *   POST /api/dsh-profile-stats/update    一键升级（仅 registry 安装且有新版本时）
- *   POST /api/dsh-profile-stats/alias     改供应商的显示名
- *   POST /api/dsh-profile-stats/billing   改供应商的计费方式 / 美元汇率
+ *   GET  /api/apiswitch/profile/snapshot  当前快照（扫描中也会返回进度），唯一的数据来源；带 ETag，没变时回 304
+ *   POST /api/apiswitch/profile/refresh   请求立即重扫（点刷新按钮时用；平时由后台定时保鲜）
+ *   POST /api/apiswitch/profile/alias     改供应商的显示名
+ *   POST /api/apiswitch/profile/billing   改供应商的计费方式 / 美元汇率
  * POST 一律只接受同源请求（看 Sec-Fetch-Site / Origin），带请求体的只接受 JSON。
  */
 
@@ -30,17 +29,13 @@ import { fileURLToPath } from 'node:url'
 
 export const inject = ['webServer', 'sessionQuery']
 
-const SNAPSHOT_PATH = '/api/dsh-profile-stats/snapshot'
-const REFRESH_PATH = '/api/dsh-profile-stats/refresh'
-const UPDATE_PATH = '/api/dsh-profile-stats/update'
-const ALIAS_PATH = '/api/dsh-profile-stats/alias'
-const BILLING_PATH = '/api/dsh-profile-stats/billing'
+const SNAPSHOT_PATH = '/api/apiswitch/profile/snapshot'
+const REFRESH_PATH = '/api/apiswitch/profile/refresh'
+const ALIAS_PATH = '/api/apiswitch/profile/alias'
+const BILLING_PATH = '/api/apiswitch/profile/billing'
 
-/** 本插件自己的包名 / 目录（用于读自身版本、给 pluginManager 传 spec）。 */
-const SELF_NAME = 'dsh-profile-stats'
+// The bundled price table is resolved beside this module.
 const SELF_DIR = path.dirname(fileURLToPath(import.meta.url))
-/** 版本检查的缓存时长：打开面板最多每 6 小时问一次 registry。 */
-const UPDATE_CHECK_TTL_MS = 6 * 60 * 60 * 1000
 
 /**
  * 缓存结构版本：折叠口径变了就 +1，旧缓存整份丢弃重折。
@@ -76,6 +71,23 @@ function dshHome() {
   return process.env.DSH_HOME || path.join(os.homedir(), '.dsh')
 }
 
+// APISwitch owns this cache and settings; legacy profile data is only copied
+// once when present, and the other plugin is never required or modified.
+let profileDataDir = path.join(dshHome(), 'apiswitch', 'profile-stats')
+function configureProfileHome(home) {
+  profileDataDir = path.join(home, 'profile-stats')
+  if (fs.existsSync(profileDataDir)) return
+  try {
+    fs.mkdirSync(profileDataDir, { recursive: true })
+    const legacy = path.join(dshHome(), 'dsh-profile-stats')
+    for (const name of ['cache.json', 'aliases.json', 'billing.json', 'profile.json']) {
+      try { fs.copyFileSync(path.join(legacy, name), path.join(profileDataDir, name), fs.constants.COPYFILE_EXCL) } catch (error) {
+        if (error?.code !== 'ENOENT' && error?.code !== 'EEXIST') console.warn('[apiswitch] Could not migrate profile settings:', error?.message || error)
+      }
+    }
+  } catch (error) { console.warn('[apiswitch] Could not initialize profile cache:', error?.message || error) }
+}
+
 /**
  * 日志、缓存文件、请求体里的 id 都会被拿来当普通对象的键。`__proto__` 当键时读到的是 Object.prototype，
  * addUsage 这类「读出来再改」的写法会把字段写进所有对象的原型，这里统一换成一个普通的键。
@@ -98,13 +110,13 @@ function truncateText(text, max) {
 }
 
 function cacheFile() {
-  return path.join(dshHome(), 'dsh-profile-stats', 'cache.json')
+  return path.join(profileDataDir, 'cache.json')
 }
 
 /** 扫描耗时记一行。目录还没建（第一次扫描）时先建；文件太大就轮换，不会无限增长。写不进去不影响扫描。 */
 function appendTimingLog(line) {
   try {
-    const file = path.join(dshHome(), 'dsh-profile-stats', 'timing.log')
+    const file = path.join(profileDataDir, 'timing.log')
     fs.mkdirSync(path.dirname(file), { recursive: true })
     let size = 0
     try {
@@ -121,7 +133,7 @@ function appendTimingLog(line) {
 
 /** 用户可编辑的身份覆盖文件：{ "name": "...", "handle": "@...", "avatar": "M" } */
 function identityFile() {
-  return path.join(dshHome(), 'dsh-profile-stats', 'profile.json')
+  return path.join(profileDataDir, 'profile.json')
 }
 
 function readIdentityOverride() {
@@ -147,7 +159,7 @@ function readIdentityOverride() {
  * excluded 里的供应商整页都不算：折叠日志时跳过它的每一步（见 foldSnapshot），名单变了缓存整份重扫。
  */
 function aliasFile() {
-  return path.join(dshHome(), 'dsh-profile-stats', 'aliases.json')
+  return path.join(profileDataDir, 'aliases.json')
 }
 
 const ALIAS_MAX_NAME = 40
@@ -250,7 +262,7 @@ function writeExcluded(provider, excluded) {
  * 顶层可以手写 usdCny（美元兑人民币，0.1 ~ 100），不写就用 DEFAULT_USD_CNY；页面上不改它。
  */
 function billingFile() {
-  return path.join(dshHome(), 'dsh-profile-stats', 'billing.json')
+  return path.join(profileDataDir, 'billing.json')
 }
 
 const BILLING_MODES = ['official', 'multiplier', 'plan', 'free']
@@ -1561,77 +1573,8 @@ function writeCache(cache) {
     fs.renameSync(temporary, file)
   } catch (error) {
     // 缓存只是加速层：写不进去就下次重扫，不影响正确性。
-    console.warn('[dsh-profile-stats] 缓存写入失败：', error && error.message ? error.message : error)
+    console.warn('[apiswitch-profile] 缓存写入失败：', error && error.message ? error.message : error)
   }
-}
-
-/** 本插件自身声明的版本号（registry 上比对用）。 */
-function readOwnVersion() {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(SELF_DIR, 'package.json'), 'utf8')).version || ''
-  } catch {
-    return ''
-  }
-}
-
-/**
- * 够用的 semver 比较：-1 / 0 / 1。
- *
- * 主版本三段按数字比；预发布标识按 semver 的规则比（数字段按数字、字母段按字典序、
- * 数字段低于字母段、段数少的一方更低）。旧实现直接拿 `rc.10` 和 `rc.5` 比字符串，
- * 会得出 rc.10 更旧的错误结论。
- */
-function compareVersions(left, right) {
-  const parse = (value) => {
-    const text = String(value || '').trim().replace(/^v/i, '').split('+')[0]
-    const [core, ...rest] = text.split('-')
-    const parts = core.split('.').map((piece) => Number.parseInt(piece, 10) || 0)
-    return { parts, pre: rest.length > 0 ? rest.join('-') : '' }
-  }
-  const a = parse(left)
-  const b = parse(right)
-  for (let index = 0; index < 3; index += 1) {
-    const diff = (a.parts[index] || 0) - (b.parts[index] || 0)
-    if (diff !== 0) return diff > 0 ? 1 : -1
-  }
-  if (a.pre === b.pre) return 0
-  if (!a.pre) return 1
-  if (!b.pre) return -1
-  const leftIds = a.pre.split('.')
-  const rightIds = b.pre.split('.')
-  for (let index = 0; index < Math.max(leftIds.length, rightIds.length); index += 1) {
-    const x = leftIds[index]
-    const y = rightIds[index]
-    if (x === undefined) return -1
-    if (y === undefined) return 1
-    const xNumeric = /^\d+$/.test(x)
-    const yNumeric = /^\d+$/.test(y)
-    if (xNumeric && yNumeric) {
-      const diff = Number(x) - Number(y)
-      if (diff !== 0) return diff > 0 ? 1 : -1
-      continue
-    }
-    // semver：数字标识 < 字母标识
-    if (xNumeric) return -1
-    if (yNumeric) return 1
-    if (x !== y) return x > y ? 1 : -1
-  }
-  return 0
-}
-
-/**
- * 是否「registry 依赖」。只有这种安装方式能被 pluginManager 升级；
- * file:/link:/git+/github:/https: 这些一律不算（升级要重新装，别自作主张）。
- */
-function isRegistrySpec(spec) {
-  const text = String(spec || '').trim()
-  if (!text) return false
-  if (/^(file:|link:|portal:|workspace:|git\+|git:|github:|https?:|ssh:|\/|\.{1,2}[\\/])/i.test(text)) return false
-  return /^[a-z0-9@][\w@./-]*(@[\w.^~<>=|* -]+)?$/i.test(text)
-}
-
-function updateResultFile() {
-  return path.join(dshHome(), 'dsh-profile-stats', 'update.json')
 }
 
 /* ------------------------------------------------------------------ 插件本体 */
@@ -1804,7 +1747,7 @@ export function createController(ctx) {
               // 连续几轮报同一句只会把终端刷满；错因变了、或者恢复成功之后又坏，都算新情况，要重新报。
               if (state.loggedErrors[target.id] !== message) {
                 state.loggedErrors[target.id] = message
-                console.warn(`[dsh-profile-stats] 会话 ${target.id} 折叠失败：`, message)
+                console.warn(`[apiswitch-profile] 会话 ${target.id} 折叠失败：`, message)
               }
             }
             done += 1
@@ -1834,11 +1777,11 @@ export function createController(ctx) {
         writeCache(state.cache)
         rebuild()
         console.info(
-          `[dsh-profile-stats] 扫描完成（${reason}）：会话 ${records.length} 个，重读 ${pending.length} 个，`
+          `[apiswitch-profile] 扫描完成（${reason}）：会话 ${records.length} 个，重读 ${pending.length} 个，`
           + `失败 ${Object.keys(state.errors).length} 个，用时 ${Date.now() - startedAt}ms`,
         )
       } catch (error) {
-        console.warn('[dsh-profile-stats] 扫描失败：', error && error.message ? error.message : error)
+        console.warn('[apiswitch-profile] 扫描失败：', error && error.message ? error.message : error)
       } finally {
         state.scanning = false
         state.firstScan = false
@@ -1908,143 +1851,6 @@ export function createController(ctx) {
     return { name, handle, avatar, source: override ? 'file' : 'os', host, file: identityFile() }
   }
 
-  /* ---------------------------------------------------------- 版本检查与升级 */
-
-  const updateState = {
-    installed: readOwnVersion(),
-    latest: '',
-    available: false,
-    canUpdate: false,
-    source: '',
-    checking: false,
-    checkedAt: 0,
-    running: false,
-    lastResult: null,
-  }
-  try {
-    const raw = JSON.parse(fs.readFileSync(updateResultFile(), 'utf8'))
-    if (raw && typeof raw === 'object') updateState.lastResult = raw
-  } catch {
-    /* 没有上一次的更新结果 */
-  }
-
-  const updateInfo = () => {
-    // 升级结果是「重装之后」才写盘的，新实例启动时读不到；这里按需补读一次。
-    if (!updateState.lastResult) {
-      try {
-        const raw = JSON.parse(fs.readFileSync(updateResultFile(), 'utf8'))
-        if (raw && typeof raw === 'object') updateState.lastResult = raw
-      } catch {
-        /* 还没有升级结果 */
-      }
-    }
-    return {
-    installed: updateState.installed,
-    latest: updateState.latest,
-    available: updateState.available,
-    canUpdate: updateState.canUpdate,
-    checking: updateState.checking,
-    running: updateState.running,
-      lastResult: updateState.lastResult,
-    }
-  }
-
-  const readInstalledFromManager = async (manager) => {
-    try {
-      const bundles = await manager.listBundles()
-      const mine = Array.isArray(bundles) ? bundles.find((bundle) => bundle && bundle.name === SELF_NAME) : null
-      if (!mine) return
-      if (mine.version) updateState.installed = String(mine.version)
-      updateState.source = mine.source === undefined || mine.source === null ? '' : String(mine.source)
-      // 只有从 registry 装的才能被进程内升级；link/git/tarball 一律不动。
-      updateState.canUpdate = mine.installed === true && isRegistrySpec(updateState.source)
-    } catch (error) {
-      console.warn('[dsh-profile-stats] 读取安装信息失败：', error && error.message ? error.message : error)
-    }
-  }
-
-  /** 问一次 registry 上的 latest（6 小时缓存，失败静默）。 */
-  const refreshUpdateInfo = async (force) => {
-    if (updateState.checking || updateState.running) return
-    if (!force && Date.now() - updateState.checkedAt < UPDATE_CHECK_TTL_MS) return
-    const manager = ctx.get('pluginManager')
-    if (!manager || typeof manager.listBundles !== 'function') return
-    updateState.checking = true
-    try {
-      await readInstalledFromManager(manager)
-      // 不用 pluginManager.inspect：它对「已安装的包」一律返回 already-installed，
-      // 问不出 registry 上的最新版本。这里直接读 registry 的 /<name>/latest。
-      const response = await fetch(`https://registry.npmjs.org/${encodeURIComponent(SELF_NAME)}/latest`, {
-        headers: { accept: 'application/json' },
-        signal: AbortSignal.timeout(8000),
-      })
-      if (response.ok) {
-        const payload = await response.json()
-        if (payload && typeof payload.version === 'string') {
-          updateState.latest = payload.version
-          updateState.available =
-            updateState.canUpdate && compareVersions(updateState.latest, updateState.installed) > 0
-        }
-      }
-      updateState.checkedAt = Date.now()
-    } catch (error) {
-      console.warn('[dsh-profile-stats] 版本检查失败：', error && error.message ? error.message : error)
-    } finally {
-      updateState.checking = false
-    }
-  }
-
-  /**
-   * 一键升级：removeBundle → installBundle。
-   * 先答复请求、再延迟执行——否则 removeBundle 会在我们自己的调用栈里等自己卸载，
-   * 路由先被拆掉，请求永远拿不到响应。
-   */
-  const startUpdate = () => {
-    const manager = ctx.get('pluginManager')
-    const target = updateState.latest
-    if (!manager || typeof manager.removeBundle !== 'function' || typeof manager.installBundle !== 'function') {
-      return { ok: false, error: 'manager-unavailable' }
-    }
-    if (!updateState.canUpdate) return { ok: false, error: 'not-registry-install' }
-    if (!target) return { ok: false, error: 'no-target' }
-    // 防重入：连点两次曾经会并发跑两轮 removeBundle → installBundle，第二轮卸掉刚装好的包。
-    if (updateState.running) return { ok: false, error: 'in-progress', target }
-    if (compareVersions(target, updateState.installed) <= 0) return { ok: false, error: 'up-to-date' }
-
-    updateState.running = true
-    setTimeout(async () => {
-      const result = {
-        target,
-        from: updateState.installed,
-        at: Date.now(),
-        ok: false,
-        step: 'remove',
-        error: null,
-      }
-      try {
-        const removed = await manager.removeBundle(SELF_NAME)
-        result.remove = removed && removed.application
-        result.step = 'install'
-        const installed = await manager.installBundle(`${SELF_NAME}@${target}`, { saveExact: true, enabled: true })
-        result.install = installed && installed.application
-        result.version = installed && installed.version
-        result.ok = Boolean(installed) && installed.application !== 'failed'
-      } catch (error) {
-        result.error = error && error.message ? String(error.message) : String(error)
-      }
-      try {
-        const file = updateResultFile()
-        fs.mkdirSync(path.dirname(file), { recursive: true })
-        fs.writeFileSync(file, JSON.stringify(result))
-      } catch {
-        /* 结果文件写不了不影响升级本身 */
-      }
-      // 失败时放开重入锁，让用户能再试一次；成功时保持锁定（本模块马上会被卸载）。
-      if (!result.ok) updateState.running = false
-    }, 400)
-    return { ok: true, target }
-  }
-
   /**
    * 快照里的每日明细：slots 里的供应商 / 模型 / 项目路径换成编号，对照表放在 slotKeys 里（页面收到后还原）。
    * 这三个字符串在每一行里重复，占了快照的大半体积（一年重度使用约 1.7 MB，编号后约三分之一）。
@@ -2082,7 +1888,7 @@ export function createController(ctx) {
       firstScan: state.scanning && state.firstScan,
       progress: state.progress,
       identity: identity(),
-      update: updateInfo(),
+      update: null,
       aliases: readAliases(),
       billing: readBilling(),
       prices: encoded.prices,
@@ -2095,7 +1901,7 @@ export function createController(ctx) {
     }
   }
 
-  return { state, scan, kick, rescanExcluded, snapshotBody, identity, updateInfo, refreshUpdateInfo, startUpdate }
+  return { state, scan, kick, rescanExcluded, snapshotBody, identity }
 }
 
 /**
@@ -2131,7 +1937,7 @@ function snapshotTag(body) {
 
 export function apply(ctx) {
   const controller = createController(ctx)
-  const { state, kick, rescanExcluded, snapshotBody, startUpdate, refreshUpdateInfo } = controller
+  const { state, kick, rescanExcluded, snapshotBody } = controller
 
   const sendJson = (res, status, payload) => {
     const body = JSON.stringify(payload)
@@ -2254,28 +2060,13 @@ export function apply(ctx) {
     }),
   )
 
-  ctx.effect(() =>
-    ctx.webServer.register({
-      kind: 'exact',
-      path: UPDATE_PATH,
-      handler: (req, res) => {
-        if (!acceptPost(req, res, false)) return
-        sendJson(res, 200, startUpdate())
-      },
-    }),
-  )
-
   // 冷启动就把扫描排上，之后每分钟做一次保鲜检查：用户打开页面时数据已经是新的，不用等扫描。
   ctx.effect(() => {
     const timer = setTimeout(() => kick('background'), 1500)
     const ticker = setInterval(() => kick('background'), BACKGROUND_CHECK_MS)
-    const updateTimer = setTimeout(() => {
-      refreshUpdateInfo(false).catch(() => {})
-    }, 4000)
     return () => {
       clearTimeout(timer)
       clearInterval(ticker)
-      clearTimeout(updateTimer)
     }
   })
 }
@@ -2288,6 +2079,7 @@ export function apply(ctx) {
  */
 export {
   CACHE_VERSION,
+  configureProfileHome,
   toNumber,
   localDayKey,
   dayIndex,
@@ -2333,7 +2125,4 @@ export {
   aggregate,
   readCache,
   writeCache,
-  readOwnVersion,
-  compareVersions,
-  isRegistrySpec,
 }

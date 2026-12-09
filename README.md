@@ -71,7 +71,7 @@ dsh plugin --profile desktop remove apiswitch-deepseek-harness-dsh
 | **中转用量** | APISwitch 保留日志中记录到用量的请求，按最终上游归集。 |
 | **供应商用量** | DSH 直接调用用量加上 APISwitch 中转用量，按原供应商归集。中转用量已包含在此页面中，两个页面的数字不要相加。 |
 
-供应商用量需要安装并启用 [dsh-profile-stats](https://github.com/Lovenndme/dsh-profile-stats)，以读取本机会话统计。内容分类沿用其基于会话内容的估算方法；APISwitch 只对能够可靠匹配的记录补充项目和分类，因此历史数据可能不完整。费用数字依赖模型价格和供应商计费设置，并非供应商账单。
+供应商用量由 APISwitch 直接读取并统计本机 DSH 会话，无需安装其他统计插件。内容分类参考 [dsh-profile-stats](https://github.com/Lovenndme/dsh-profile-stats) 基于会话内容的估算方法；APISwitch 只对能够可靠匹配的记录补充项目和分类，因此历史数据可能不完整。费用数字依赖模型价格和供应商计费设置，并非供应商账单。
 
 **故障转移统计**支持本日、本周、本月及自定义日期范围，范围保存在当前设备。统计和日志仅覆盖仍保留的 APISwitch 请求记录：当前日志及最多两个轮转文件，单个文件在达到约 2 MB 后轮转。旧记录可能缺少用量或候选明细；已轮转删除的记录不会计入。
 
@@ -80,7 +80,7 @@ dsh plugin --profile desktop remove apiswitch-deepseek-harness-dsh
 - 配置和请求日志位于 `APISWITCH_HOME` 指定目录；否则优先使用 `DSH_HOME/apiswitch`，再使用系统本地应用数据目录。
 - 直接连接供应商的密钥保存在本机配置中，浏览器接口不会返回密钥或自定义请求头的明文。通过 DSH 导入且未改为独立连接的供应商继续使用 DSH 管理的凭据。
 - 可选的 OpenAI 兼容网关仅监听 `127.0.0.1`；可在插件设置中配置令牌。
-- 内容分类需要读取本机会话以进行估算，不会把会话正文放进统计接口返回的数据。
+- 内容分类需要读取本机会话以进行估算，不会把会话正文放进统计接口返回的数据。统计缓存与计费设置保存在 APISwitch 数据目录的 `profile-stats` 子目录中。首次启用时，若本机留有旧版 dsh-profile-stats 缓存和设置，会复制一份用于迁移，不修改原文件。
 
 ## 开发与测试
 

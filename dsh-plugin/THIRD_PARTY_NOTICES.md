@@ -25,3 +25,5 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 The bundled YAML parser `yaml` 2.8.1 is distributed under the ISC license; its license text is included in `lib/vendor/yaml/LICENSE`.
+
+The bundled profile price table and token estimation notices are included in `lib/vendor/PROFILE_STATS_NOTICES.md`.

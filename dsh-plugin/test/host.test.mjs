@@ -6,11 +6,12 @@ import path from 'node:path'
 import { apply, name, inject } from '../lib/index.js'
 
 /** A plugin context with just the services the host half uses. */
-function fakeContext() {
+function fakeContext(sessionQuery) {
   const routes = new Map()
   const disposers = []
   const adapters = []
   const webCtx = {
+    sessionQuery,
     effect(fn) {
       const dispose = fn()
       if (typeof dispose === 'function') disposers.push(dispose)
@@ -38,7 +39,8 @@ function fakeContext() {
       }
     },
     inject(services, callback) {
-      if (services.includes('webServer')) callback(webCtx)
+      if (services.includes('sessionQuery') && !sessionQuery) return
+      if (services.includes('webServer') || services.includes('sessionQuery')) callback(webCtx)
     }
   }
   return { ctx, routes, adapters, disposeAll: () => { for (const dispose of disposers.splice(0)) dispose() } }
@@ -51,6 +53,7 @@ function invoke(route, { method = 'GET', url = '/', headers = {}, body } = {}) {
       method,
       url,
       headers,
+      async *[Symbol.asyncIterator]() { if (body !== undefined) yield Buffer.from(body) },
       on(event, listener) {
         listeners.set(event, listener)
         return req
@@ -315,4 +318,52 @@ test('existing DSH copies without an address receive a safe URL suggestion', asy
     assert.equal(state.config.providers[0].suggestedBaseUrl, 'https://source.example.invalid/v1')
     assert.equal(state.config.providers[0].baseUrl, '')
   })
+})
+
+
+test('APISwitch scans DSH sessions using its own profile routes without the reference plugin', async () => {
+  const home = await mkdtemp(path.join(tmpdir(), 'apiswitch-owned-profile-'))
+  const oldDshHome = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  const time = Date.now()
+  const sessionQuery = {
+    async listSessions() { return [{ header: { id: 'local-session' } }] },
+    async readSession() { return { session: { id: 'local-session', cwd: 'E:/work' }, events: [
+      { type: 'assistant/message', seq: 1, time, data: { message: { source: { provider: 'direct', model: 'deepseek-v4.1-flash' }, content: [{ type: 'text', text: 'answer' }] }, usage: { inputTokens: 100, outputTokens: 10, cacheReadTokens: 20 } } }
+    ] } }
+  }
+  const { ctx, routes, disposeAll } = fakeContext(sessionQuery)
+  try {
+    await apply(ctx, { home })
+    assert.ok(routes.has('/api/apiswitch/profile/snapshot'))
+    assert.ok(routes.has('/api/apiswitch/profile/refresh'))
+    assert.ok(routes.has('/api/apiswitch/profile/billing'))
+    assert.ok(routes.has('/api/apiswitch/profile/alias'))
+    assert.equal(routes.has('/api/dsh-profile-stats/snapshot'), false)
+    let snapshot
+    for (let attempt = 0; attempt < 100; attempt++) {
+      snapshot = JSON.parse((await invoke(routes.get('/api/apiswitch/profile/snapshot'))).body)
+      if (snapshot.totals.tokens > 0 && !snapshot.scanning) break
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+    assert.equal(snapshot.totals.tokens, 130)
+    assert.equal(snapshot.totals.byProvider.direct, 130)
+    assert.ok(snapshot.daily.some((day) => day.byProvider.direct === 130))
+    assert.equal(snapshot.update, null)
+    const headers = { 'content-type': 'application/json', 'sec-fetch-site': 'same-origin' }
+    const alias = await invoke(routes.get('/api/apiswitch/profile/alias'), { method: 'POST', headers, body: JSON.stringify({ provider: 'direct', name: 'Local' }) })
+    assert.equal(alias.status, 200)
+    const billing = await invoke(routes.get('/api/apiswitch/profile/billing'), { method: 'POST', headers, body: JSON.stringify({ provider: 'direct', billing: { mode: 'free' } }) })
+    assert.equal(billing.status, 200)
+    const updated = JSON.parse((await invoke(routes.get('/api/apiswitch/profile/snapshot'))).body)
+    assert.equal(updated.aliases.providers.direct, 'Local')
+    assert.equal(updated.billing.providers.direct.mode, 'free')
+    const refresh = await invoke(routes.get('/api/apiswitch/profile/refresh'), { method: 'POST', headers: { 'sec-fetch-site': 'cross-site' } })
+    assert.equal(refresh.status, 403)
+  } finally {
+    disposeAll()
+    if (oldDshHome === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = oldDshHome
+    await rm(home, { recursive: true, force: true })
+  }
 })

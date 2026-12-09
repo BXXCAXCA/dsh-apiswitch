@@ -15,6 +15,7 @@ import { createEngine } from './native/engine.js'
 import { createAdapter } from './native/adapter.js'
 import { createGateway } from './native/gateway.js'
 import { apiRoutes, sendJson } from './native/api.js'
+import { apply as applyProfile, configureProfileHome } from './vendor/dsh-profile-stats.js'
 
 export const name = 'apiswitch-deepseek-harness'
 export const inject = ['llm']
@@ -187,10 +188,20 @@ export async function apply(ctx, config = {}) {
     }
   }
 
+  const mountProfile = (scope) => {
+    const webServer = scope?.webServer ?? (typeof scope?.get === 'function' ? scope.get('webServer') : undefined)
+    const sessions = scope?.sessionQuery ?? (typeof scope?.get === 'function' ? scope.get('sessionQuery') : undefined)
+    if (!webServer || !sessions || typeof scope?.effect !== 'function') return
+    configureProfileHome(home)
+    applyProfile({ webServer, sessionQuery: sessions, effect: scope.effect.bind(scope), get: typeof scope.get === 'function' ? scope.get.bind(scope) : () => undefined })
+  }
+
   if (typeof ctx.inject === 'function') {
+    ctx.inject(['webServer', 'sessionQuery'], (scope) => { mountProfile(scope) })
     ctx.inject(['webServer'], (web) => mount(web))
   } else if (typeof ctx.get === 'function' && ctx.get('webServer') !== undefined) {
     mount(ctx)
+    mountProfile(ctx)
   }
 
   ctx.effect(() => () => gateway.stop(), 'apiswitch: loopback endpoint')
