@@ -20,11 +20,15 @@ function labelOf(entry) {
 
 /** Build the ModelInfo the harness expects for one catalog entry. */
 function modelInfo(provider, id, entry) {
+  const contextWindow = Number.isSafeInteger(entry?.contextWindow) && entry.contextWindow > 0
+    ? entry.contextWindow
+    : undefined
   return {
     provider,
     id,
     name: labelOf(entry) || id,
-    inputModalities: ['text']
+    inputModalities: ['text'],
+    ...(contextWindow === undefined ? {} : { context: { contextWindow } })
   }
 }
 
@@ -72,8 +76,10 @@ export function createAdapter({ getConfig, engine, llm, providerId = 'apiswitch'
     },
 
     resolveModel(provider, model) {
-      const entry = resolveModelEntry(getConfig(), model)
-      return Promise.resolve(modelInfo(provider, model, entry ?? { id: model, label: model }))
+      const config = getConfig()
+      const resolved = resolveModelEntry(config, model)
+      const catalogEntry = modelCatalog(config).find((entry) => entry.id === model)
+      return Promise.resolve(modelInfo(provider, model, catalogEntry ?? resolved?.record ?? { id: model, label: model }))
     },
 
     async prepareCall(provider, model, signal) {

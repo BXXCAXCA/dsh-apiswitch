@@ -26,7 +26,7 @@ dsh plugin --profile <profile> add "https://github.com/BXXCAXCA/dsh-apiswitch.gi
 # or from a local checkout / tarball
 dsh plugin --profile <profile> add ./dsh-plugin
 npm pack ./dsh-plugin
-dsh plugin --profile <profile> add ./dsh-apiswitch-1.0.1.tgz
+dsh plugin --profile <profile> add ./dsh-apiswitch-1.0.2.tgz
 ```
 
 Verify the layer without launching the GUI:
@@ -47,7 +47,8 @@ The GitHub spec points at `dsh-plugin/`, where the npm package manifest and DSH 
 In the providers tab, choose **Import DSH providers and models** to add models
 from currently registered DSH providers. Imported entries refer to the original
 DSH provider; DSH continues to manage credentials and make the upstream call.
-Import again to add newly available models without overwriting existing entries.
+Import again to add newly available models and fill missing context window values
+when DSH can resolve them, without overwriting existing configured values.
 Create a unified model and order its candidates to enable failover. Imported DSH
 providers work through the DSH model adapter, not the optional loopback endpoint.
 

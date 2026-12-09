@@ -112,20 +112,44 @@ async function importDsh(context, res) {
       existing = { id, dshProvider: entry.id, label: entry.name || entry.id, models: [] }
       providers.push(existing)
     }
-    const known = new Set(existing.models.map((m) => m.id))
+    const mergedModels = existing.models.map((model) => ({ ...model }))
+    const modelIndexes = new Map(mergedModels.map((model, index) => [model.id, index]))
     const added = []
     for (const item of items) {
-      if (known.has(item.id)) continue
-      known.add(item.id)
-      added.push({ id: item.id, label: item.name || item.id })
+      let contextWindow = positiveContextWindow(item?.context?.contextWindow ?? item?.contextWindow)
+      if (contextWindow === 0 && typeof llm.resolveModelInfo === 'function') {
+        try {
+          const info = await llm.resolveModelInfo(entry.id, item.id)
+          contextWindow = positiveContextWindow(info?.context?.contextWindow)
+        } catch {
+          // Keep the imported model usable; its context window can be entered manually.
+        }
+      }
+      const existingIndex = modelIndexes.get(item.id)
+      if (existingIndex !== undefined) {
+        // Preserve a user's explicit value, while allowing re-import to fill a missing one.
+        if (mergedModels[existingIndex].contextWindow <= 0 && contextWindow > 0) {
+          mergedModels[existingIndex] = { ...mergedModels[existingIndex], contextWindow }
+        }
+        continue
+      }
+      modelIndexes.set(item.id, mergedModels.length)
+      const model = { id: item.id, label: item.name || item.id }
+      if (contextWindow > 0) model.contextWindow = contextWindow
+      mergedModels.push(model)
+      added.push(model)
     }
     const index = providers.indexOf(existing)
-    providers[index] = { ...existing, models: [...existing.models, ...added] }
+    providers[index] = { ...existing, models: mergedModels }
     imported++
     models += added.length
   }
   if (imported > 0) await context.setConfig({ ...current, providers })
   sendJson(res, 200, { ok: true, providers: imported, models, skipped })
+}
+
+function positiveContextWindow(value) {
+  return Number.isSafeInteger(value) && value > 0 ? value : 0
 }
 
 async function state(context, res) {

@@ -54,7 +54,13 @@ export function resolveModelEntry(config, id) {
     if (provider !== undefined && provider.enabled !== false && model !== undefined && model.enabled !== false) {
       return {
         kind: 'passthrough',
-        record: { id, label: provider.label + ' · ' + model.label, candidates: [{ provider: provider.id, model: model.id }] }
+        record: {
+          id,
+          label: provider.label + ' · ' + model.label,
+          contextWindow: model.contextWindow,
+          maxTokens: model.maxTokens,
+          candidates: [{ provider: provider.id, model: model.id }]
+        }
       }
     }
   }
