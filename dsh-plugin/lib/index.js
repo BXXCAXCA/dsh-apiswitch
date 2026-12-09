@@ -114,7 +114,12 @@ export async function apply(ctx, config = {}) {
     }
   }
 
+  let sessionQuery
+  if (typeof ctx.inject === 'function') ctx.inject(['sessionQuery'], (scope) => { sessionQuery = scope.sessionQuery ?? (typeof scope.get === 'function' ? scope.get('sessionQuery') : undefined) })
+  else sessionQuery = ctx.sessionQuery ?? (typeof ctx.get === 'function' ? ctx.get('sessionQuery') : undefined)
+
   const apiContext = {
+    getSessionQuery: () => sessionQuery,
     home,
     getConfig,
     setConfig,

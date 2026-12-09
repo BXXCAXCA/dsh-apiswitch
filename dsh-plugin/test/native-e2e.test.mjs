@@ -14,6 +14,7 @@ import { mkdirSync, rmSync } from 'node:fs'
 import { normalizeConfig } from '../lib/native/config.js'
 import { createEngine } from '../lib/native/engine.js'
 import { createGateway } from '../lib/native/gateway.js'
+import { createAdapter } from '../lib/native/adapter.js'
 
 /** Start one mock upstream and count the calls it receives. */
 async function mockUpstream(handler) {
@@ -175,4 +176,30 @@ test('every candidate failing surfaces one error and no partial answer', async (
     await b.close()
     rmSync(home, { recursive: true, force: true })
   }
+})
+
+
+test('independent copy sends its own API key without invoking the original DSH provider', async () => {
+  let authorization = ''
+  const upstream = await mockUpstream((req, res) => {
+    authorization = req.headers.authorization
+    answeringUpstream('copy reply')(req, res)
+  })
+  const home = path.join(os.tmpdir(), 'apiswitch-copy-' + Math.random().toString(36).slice(2))
+  mkdirSync(home, { recursive: true })
+  try {
+    const cfg = normalizeConfig({ providers: [
+      { id: 'source', dshProvider: 'dsh-source', models: [{ id: 'm' }] },
+      { id: 'source-copy', internalOnly: true, baseUrl: upstream.baseUrl, apiKey: 'copy-secret', models: [{ id: 'm' }] }
+    ], unifiedModels: [{ id: 'unified', candidates: [{ provider: 'source-copy', model: 'm' }] }] })
+    const engine = createEngine({ getConfig: () => cfg, home })
+    let dshCalls = 0
+    const adapter = createAdapter({ getConfig: () => cfg, engine, llm: { stream() { dshCalls++; throw Error('unexpected DSH call') } } })
+    const call = await adapter.prepareCall('apiswitch', 'unified')
+    const chunks = []
+    for await (const chunk of call.stream({ messages: [{ role: 'user', content: [{ type: 'text', text: 'hello' }] }] })) chunks.push(chunk)
+    assert.equal(authorization, 'Bearer copy-secret')
+    assert.equal(dshCalls, 0)
+    assert.ok(chunks.some((chunk) => chunk.type === 'text-delta'))
+  } finally { await upstream.close(); rmSync(home, { recursive: true, force: true }) }
 })

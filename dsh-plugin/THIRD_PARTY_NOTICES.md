@@ -1,6 +1,6 @@
 # Third-party notices
 
-The embedded dsh-profile-stats 2.4.21 browser interface is derived from https://github.com/Lovenndme/dsh-profile-stats. It is used under the following license.
+The embedded dsh-profile-stats 2.4.21 browser interface and session analysis code are derived from https://github.com/Lovenndme/dsh-profile-stats. It is used under the following license.
 
 MIT License
 
@@ -23,3 +23,5 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+The bundled YAML parser `yaml` 2.8.1 is distributed under the ISC license; its license text is included in `lib/vendor/yaml/LICENSE`.

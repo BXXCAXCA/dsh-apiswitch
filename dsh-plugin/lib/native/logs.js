@@ -6,6 +6,7 @@
 import { promises as fs } from 'node:fs'
 import path from 'node:path'
 import { logPath } from './config.js'
+import { normalizeModelId } from '../vendor/dsh-profile-stats.js'
 
 const MAX_BYTES = 2 * 1024 * 1024
 const ROTATED = 2
@@ -145,7 +146,7 @@ export function summarizeUsage(records, range = 'all', now = Date.now(), bounds 
     if (hasUsage) {
       const hour = Math.floor(record.ts / 3600000)
       const provider = String(record.provider || '')
-      const model = String(record.upstreamModel || 'unknown')
+      const model = normalizeModelId(record.upstreamModel) || 'unknown'
       const key = JSON.stringify([hour, provider, model])
       const slot = usageSlots.get(key) || [hour, provider, model, '', 0, 0, 0, 0]
       slot[4] += input; slot[5] += cacheRead; slot[6] += cacheWrite; slot[7] += output

@@ -86,7 +86,7 @@ function loadClient(fetchImpl, storage) {
     fetch: fetchImpl || (async () => ({ ok: true, json: async () => ({}) })),
     navigator: {}
   }
-  const sourceForTest = source.replace("    return { inject: ['slots'], apply }", "    return { inject: ['slots'], apply, _DshUsagePane: DshUsagePane }")
+  const sourceForTest = source.replace("    return { inject: ['slots'], apply }", "    return { inject: ['slots'], apply, _DshUsagePane: DshUsagePane, _providerDraft: providerDraft, _providerPayload: providerPayload }")
   vm.runInNewContext(sourceForTest, sandbox, { filename: 'client.js' })
   assert.ok(loaded, 'the module must register through window.__ModuleLoader__.load')
   const { React, hooks } = createReact()
@@ -373,7 +373,7 @@ test('statistics page renders totals and provider breakdown', async () => {
   const fetchImpl = async (url) => {
     calls.push(url)
     return { ok: true, status: 200, json: async () => url.includes('/stats')
-      ? { ok: true, range: 'all', summary: { calls: 3, ok: 2, failed: 1, failovers: 1, inputTokens: 42, outputTokens: 9, providers: [{ id: 'source-a', attempts: 4, failedAttempts: 2, finalCalls: 2, inputTokens: 42, outputTokens: 9 }], models: [{ id: 'unified', calls: 3, inputTokens: 42, outputTokens: 9 }] } }
+      ? { ok: true, range: 'month', summary: { calls: 3, ok: 2, failed: 1, failovers: 1, inputTokens: 42, outputTokens: 9, providers: [{ id: 'source-a', attempts: 4, failedAttempts: 2, finalCalls: 2, inputTokens: 42, outputTokens: 9 }], models: [{ id: 'unified', calls: 3, inputTokens: 42, outputTokens: 9 }] } }
       : EMPTY_STATE }
   }
   const { Panel, hooks } = mountPanel(fetchImpl)
@@ -386,7 +386,7 @@ test('statistics page renders totals and provider breakdown', async () => {
   walk(tree).buttons.filter((button) => button.label === '刷新').at(-1).node.props.onClick()
   await tick()
   tree = render(Panel, hooks)
-  assert.ok(calls.includes('/api/apiswitch/stats?range=all'))
+  assert.ok(calls.includes('/api/apiswitch/stats?range=month'))
   assert.match(walk(tree).text, /source-a/)
   assert.match(walk(tree).text, /unified/)
   assert.match(walk(tree).text, /42 \/ 9/)
@@ -528,4 +528,78 @@ test('reference dashboard attributes relay usage to upstream without duplicating
   assert.equal(raw.daily[0].byProject.project, 30)
   assert.equal(routed.totals.tokens, 100)
   assert.equal(routed.daily[0].byProvider.sense, 100)
+})
+
+
+test('historical content breakdown is retained only when the source day is wholly attributable', () => {
+  const { sandbox } = loadClient()
+  const hour = Math.floor(new Date(2026, 11, 8, 12).getTime() / 3600000)
+  const mix = [10, 10, 10, 0, 0, 0, 0, 0]
+  const direct = { date: '2026-12-08', tokens: 30, mix, slots: [[hour, 'sense', 'model', 'project', 20, 5, 0, 5]] }
+  const source = { daily: [direct] }
+  const emptyRelay = { usageSlots: [] }
+  const result = sandbox.projectUsageSnapshot(source, emptyRelay, [], 'apiswitch', 'original')
+  assert.deepEqual(Array.from(result.daily[0].mix), mix)
+  const mixed = { daily: [{ ...direct, tokens: 40, slots: [...direct.slots, [hour, 'apiswitch', 'model', '', 10, 0, 0, 0]] }] }
+  const unsafe = sandbox.projectUsageSnapshot(mixed, emptyRelay, [], 'apiswitch', 'original')
+  assert.equal(unsafe.daily[0].mix.length, 0)
+  const relay = { usageSlots: [[hour, 'p', 'model', '', 1, 0, 0, 0]] }
+  const withRelay = sandbox.projectUsageSnapshot(source, relay, [{ id: 'p', dshProvider: 'sense' }], 'apiswitch', 'original')
+  assert.equal(withRelay.daily[0].mix.length, 0)
+})
+
+
+test('matched session details restore relay project and content breakdown', () => {
+  const { sandbox } = loadClient()
+  const hour = Math.floor(new Date(2026, 11, 8, 12).getTime() / 3600000)
+  const relay = { usageSlots: [[hour, 'p', 'model', '', 20, 5, 0, 5]] }
+  const details = { available: true, direct: [], relay: [{ date: '2026-12-08', provider: 'p', parts: [20, 5, 0, 5], mix: [10, 10, 10, 0, 0, 0, 0, 0], project: 'e:/work', projectPath: 'E:/work' }] }
+  const result = sandbox.projectUsageSnapshot({ daily: [] }, relay, [{ id: 'p', dshProvider: 'sense' }], 'apiswitch', 'relay', details)
+  assert.equal(result.daily[0].byProject['e:/work'], 30)
+  assert.equal(result.daily[0].mix.reduce((sum, value) => sum + value, 0), 30)
+  assert.equal(result.projects['e:/work'], 'E:/work')
+})
+
+
+test('DSH provider copies can be edited without losing their source or internal-only status', async () => {
+  const state = structuredClone(EMPTY_STATE)
+  state.config.providers = [{ id: 'source-copy', label: '副本', dshProvider: 'source', internalOnly: true, enabled: true, models: [{ id: 'model', label: 'model' }] }]
+  let saved
+  const fetchImpl = async (_url, options) => {
+    if (options?.method === 'PUT') saved = JSON.parse(options.body)
+    return { ok: true, status: 200, json: async () => state }
+  }
+  const { Panel, hooks } = mountPanel(fetchImpl)
+  let tree = render(Panel, hooks)
+  runEffects(hooks)
+  await tick()
+  tree = render(Panel, hooks)
+  assert.ok(walk(tree).buttons.some((button) => button.label === '编辑'))
+  assert.ok(!walk(tree).text.includes('使用 DSH 原有配置'))
+  click(tree, '编辑')
+  tree = render(Panel, hooks)
+  assert.ok(!walk(tree).text.includes('使用 DSH 原有配置'))
+  assert.ok(walk(tree).text.includes('使用独立 API Key'))
+  click(tree, '保存')
+  await tick()
+  assert.equal(saved.providers[0].dshProvider, 'source')
+  assert.equal(saved.providers[0].internalOnly, true)
+  assert.equal(saved.providers[0].models[0].id, 'model')
+})
+
+
+test('a DSH copy can switch to an independent API key without changing its internal status', () => {
+  const { module } = loadClient()
+  const draft = module._providerDraft({ id: 'copy', label: 'copy', dshProvider: 'source', suggestedBaseUrl: 'https://example.invalid/v1', internalOnly: true, models: [{ id: 'm' }] })
+  assert.equal(module._providerPayload(draft).dshProvider, 'source')
+  assert.equal(draft.baseUrl, 'https://example.invalid/v1')
+  draft.independentKey = true
+  assert.throws(() => module._providerPayload(draft))
+  draft.baseUrl = 'https://example.invalid/v1'
+  draft.apiKey = 'sk-copy'
+  const payload = module._providerPayload(draft)
+  assert.equal(payload.dshProvider, '')
+  assert.equal(payload.apiKey, 'sk-copy')
+  assert.equal(payload.internalOnly, true)
+  assert.equal(payload.models[0].id, 'm')
 })

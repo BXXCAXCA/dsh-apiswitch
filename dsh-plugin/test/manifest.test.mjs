@@ -26,7 +26,9 @@ test('every declared entry point ships', () => {
   const targets = [pkg.main, './lib/client.js', './cordis.patch.yml', './icon.svg', './package.json', './locale/zh.json', './locale/en.json']
   for (const target of targets) assert.ok(existsSync(path.join(root, target)), target)
   const declared = pkg.files.flatMap((pattern) => pattern.includes('*') ? ['locale/zh.json', 'locale/en.json'] : [pattern])
-  for (const file of declared) assert.ok(statSync(path.join(root, file)).isFile(), file)
+  for (const file of declared) { const stat = statSync(path.join(root, file)); assert.ok(stat.isFile() || stat.isDirectory(), file) }
+  assert.ok(existsSync(path.join(root, "lib/vendor/yaml/dist/index.js")))
+  assert.ok(existsSync(path.join(root, "lib/vendor/dsh-profile-stats.js")))
 })
 
 test('client half uses the module loader envelope keyed by the package name', () => {

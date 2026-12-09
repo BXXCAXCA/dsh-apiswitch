@@ -29,6 +29,8 @@ apiswitch-files/
 # Node
 node_modules/
 dist/
+!/dsh-plugin/lib/vendor/yaml/dist/
+!/dsh-plugin/lib/vendor/yaml/dist/**
 coverage/
 .vite/
 

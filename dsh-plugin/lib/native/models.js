@@ -28,7 +28,7 @@ export function modelCatalog(config) {
   }
   const passthrough = []
   for (const provider of config.providers) {
-    if (provider.enabled === false) continue
+    if (provider.enabled === false || provider.internalOnly === true) continue
     for (const model of provider.models) {
       if (model.enabled === false) continue
       passthrough.push({

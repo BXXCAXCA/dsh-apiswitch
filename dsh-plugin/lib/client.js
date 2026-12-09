@@ -47,6 +47,11 @@ window.__ModuleLoader__.load({
       'action.edit': '编辑',
       'action.remove': '删除',
       'action.add': '新增供应商',
+      'action.copyProvider': '复制',
+      'providers.independentKey': '使用独立 API Key',
+      'providers.independentHint': '接口地址会优先沿用原供应商；请填写副本的 API Key，保存后由 APISwitch 独立连接。',
+      'errors.independentKey': '请填写接口地址和独立 API Key（或密钥环境变量）。',
+      'notice.providerCopied': '已复制供应商，副本仅在 APISwitch 内使用。',
       'action.importDsh': '导入 DSH 供应商与模型',
       'notice.importDsh': '已同步 {providers} 个供应商，新增 {models} 个模型；跳过 {skipped} 个供应商。',
       'providers.dsh': '使用 DSH 原有配置',
@@ -246,6 +251,11 @@ window.__ModuleLoader__.load({
       'action.edit': 'Edit',
       'action.remove': 'Delete',
       'action.add': 'Add provider',
+      'action.copyProvider': 'Copy',
+      'providers.independentKey': 'Use a separate API key',
+      'providers.independentHint': 'Enter an OpenAI-compatible endpoint and API key for this copy.',
+      'errors.independentKey': 'Enter an endpoint and a separate API key or key environment variable.',
+      'notice.providerCopied': 'Provider copied for use within APISwitch.',
       'action.importDsh': 'Import DSH providers and models',
       'notice.importDsh': 'Synced {providers} providers, added {models} models; skipped {skipped} providers.',
       'providers.dsh': 'Uses DSH configuration',
@@ -837,10 +847,13 @@ window.__ModuleLoader__.load({
       }
       return {
         originalId: provider.id || '',
+        internalOnly: provider.internalOnly === true,
+        dshProvider: provider.dshProvider || '',
+        independentKey: false,
         isNew: false,
         id: provider.id || '',
         label: provider.label || '',
-        baseUrl: provider.baseUrl || '',
+        baseUrl: provider.baseUrl || provider.suggestedBaseUrl || '',
         apiKey: '',
         apiKeyEnv: provider.apiKeyEnv || '',
         timeoutMs: String(provider.timeoutMs || 120000),
@@ -855,8 +868,12 @@ window.__ModuleLoader__.load({
     function providerPayload(draft) {
       const id = trim(draft.id)
       if (id.length === 0) throw new Error(t('errors.idRequired'))
+      const independent = draft.internalOnly === true && Boolean(draft.dshProvider) && draft.independentKey === true
+      if (independent && (!/^https?:\/\//i.test(trim(draft.baseUrl)) || (!trim(draft.apiKey) && !trim(draft.apiKeyEnv)))) throw new Error(t('errors.independentKey'))
       return {
         id: id,
+        internalOnly: draft.internalOnly === true,
+        dshProvider: independent ? '' : draft.dshProvider || '',
         label: trim(draft.label) || id,
         baseUrl: trim(draft.baseUrl),
         apiKey: trim(draft.apiKey),
@@ -1102,11 +1119,12 @@ window.__ModuleLoader__.load({
               h(Chip, { tone: 'accent' }, provider.id),
               h(Chip, { tone: enabled ? 'ok' : 'muted' }, enabled ? t('providers.enabled') : t('providers.disabled')),
               h(Chip, null, t('providers.models', { n: models.length })),
-              provider.dshProvider ? h(Chip, { tone: 'ok' }, t('providers.dsh')) : provider.hasApiKey ? h(Chip, { tone: 'ok' }, t('providers.keySaved')) : h(Chip, { tone: 'warn' }, t('providers.keyMissing')),
+              provider.dshProvider ? (provider.internalOnly ? null : h(Chip, { tone: 'ok' }, t('providers.dsh'))) : provider.hasApiKey ? h(Chip, { tone: 'ok' }, t('providers.keySaved')) : h(Chip, { tone: 'warn' }, t('providers.keyMissing')),
               provider.hasHeaders ? h(Chip, { tone: 'muted' }, t('providers.headersSaved')) : null,
               h('span', { style: STYLE.grow }),
               h(Btn, { onClick: () => props.onToggle(index), disabled: props.busy }, enabled ? t('providers.disable') : t('providers.enable')),
-              provider.dshProvider ? null : h(Btn, { onClick: () => props.onEdit(index), disabled: props.busy }, t('action.edit')),
+              provider.dshProvider && !provider.internalOnly ? null : h(Btn, { onClick: () => props.onEdit(index), disabled: props.busy }, t('action.edit')),
+              h(Btn, { onClick: () => props.onCopy(index), disabled: props.busy }, t('action.copyProvider')),
               h(Btn, { danger: true, onClick: () => props.onDelete(index), disabled: props.busy }, t('action.remove'))
             ),
             h('div', { style: STYLE.meta }, h('code', { style: STYLE.code }, provider.dshProvider || provider.baseUrl || '-'))
@@ -1163,8 +1181,9 @@ window.__ModuleLoader__.load({
         h(
           'div',
           { style: STYLE.grid },
-          h(Field, { label: t('field.id') }, h(Input, { value: draft.id, disabled: disabled, onChange: (value) => set({ id: value }) })),
+          h(Field, { label: t('field.id') }, h(Input, { value: draft.id, disabled: disabled || (draft.internalOnly && !draft.isNew), onChange: (value) => set({ id: value }) })),
           h(Field, { label: t('field.label') }, h(Input, { value: draft.label, placeholder: draft.id, disabled: disabled, onChange: (value) => set({ label: value }) })),
+          draft.dshProvider && !draft.independentKey ? null : h(React.Fragment, null,
           h(Field, { label: t('field.baseUrl') }, h(Input, { value: draft.baseUrl, placeholder: 'https://api.example.com/v1', disabled: disabled, onChange: (value) => set({ baseUrl: value }) })),
           h(
             Field,
@@ -1189,7 +1208,11 @@ window.__ModuleLoader__.load({
               onChange: (value) => set({ headersText: value })
             })
           )
+          )
         ),
+        draft.internalOnly && draft.dshProvider ? h('div', { style: STYLE.stack },
+          h(Check, { checked: draft.independentKey === true, label: t('providers.independentKey'), disabled, onChange: (value) => set({ independentKey: value }) }),
+          draft.independentKey ? h('p', { style: STYLE.cardHint }, t('providers.independentHint')) : null) : null,
         h(
           'div',
           { style: STYLE.actions },
@@ -1204,6 +1227,7 @@ window.__ModuleLoader__.load({
           h(Btn, { onClick: addModel, disabled: disabled }, t('action.addModel'))
         ),
         rows.length === 0 ? h('p', { style: STYLE.empty }, t('field.modelsEmpty')) : h('div', null, rows),
+        draft.dshProvider && !draft.independentKey ? null : h(React.Fragment, null,
         h('div', { style: STYLE.divider }),
         h(
           'div',
@@ -1221,7 +1245,8 @@ window.__ModuleLoader__.load({
               'div',
               { style: STYLE.chips },
               props.discovered.map((id) => h('button', { key: 'chip-' + id, type: 'button', style: STYLE.chipButton, onClick: () => addDiscovered(id) }, id))
-            ),
+            )
+        ),
         h(
           'div',
           { style: STYLE.actions },
@@ -1250,6 +1275,7 @@ window.__ModuleLoader__.load({
         onCreate: props.onCreate,
         onImport: props.onImport,
         onEdit: props.onEdit,
+        onCopy: props.onCopy,
         onDelete: props.onDelete,
         onToggle: props.onToggle
       })
@@ -1616,22 +1642,24 @@ window.__ModuleLoader__.load({
     function ReferenceUsagePane(props) {
       const [relay, setRelay] = useState(null)
       const [relayError, setRelayError] = useState('')
-      const loadRelay = useCallback(async () => {
+      const [details, setDetails] = useState(null)
+      const loadRelay = useCallback(async (force = false) => {
         try {
           const result = await request(STATS_URL + '?range=all', 'GET')
           if (result?.ok === false) throw new Error(errorText(result))
           setRelay(result.summary || null)
           setRelayError('')
+          try { setDetails(await request('/api/apiswitch/session-details' + (force ? '?refresh=1' : ''), 'GET')) } catch { setDetails(null) }
         } catch (error) { setRelayError(messageOf(error)) }
       }, [])
       useEffect(() => { loadRelay() }, [loadRelay])
       const project = useCallback((snapshot) => {
         if (!relay || (props.mode === 'original' && (!snapshot || !props.providerId))) return null
-        return projectUsageSnapshot(snapshot, relay, props.providers, props.providerId, props.mode)
-      }, [relay, props.providers, props.providerId, props.mode])
+        return projectUsageSnapshot(snapshot, relay, props.providers, props.providerId, props.mode, details)
+      }, [relay, props.providers, props.providerId, props.mode, details])
       return h('div', null,
         relayError ? h('div', { style: STYLE.error, role: 'alert' }, relayError) : null,
-        h(profileUI.ProfilePage, { projectSnapshot: project, onRefreshRelay: loadRelay, accent: props.mode === 'original' ? '#6c63d9' : '#149ca9' }))
+        h(profileUI.ProfilePage, { projectSnapshot: project, onRefreshRelay: () => loadRelay(true), accent: props.mode === 'original' ? '#6c63d9' : '#149ca9' }))
     }
 
     function OriginalUsagePane(props) {
@@ -1759,7 +1787,7 @@ window.__ModuleLoader__.load({
           h('div', { style: STYLE.cardHead }, h('h4', { style: STYLE.dashboardTitle }, t('stats.apiswitch')),
             h('span', { style: STYLE.grow }),
             h(Select, { value: props.range, compact: true, disabled: props.busy, onChange: props.onRange },
-              ['today', 'week', 'month', 'all', 'custom'].map((range) => h('option', { key: range, value: range }, t('stats.' + range)))),
+              ['today', 'week', 'month', 'custom'].map((range) => h('option', { key: range, value: range }, t('stats.' + range)))),
             h(Btn, { onClick: props.onRefresh, disabled: props.busy }, t('action.refresh'))),
           props.range === 'custom' ? h('div', { style: STYLE.row },
             h(Field, { label: t('stats.from') }, h(Input, { type: 'date', value: props.from, onChange: props.onFrom })),
@@ -1799,7 +1827,7 @@ window.__ModuleLoader__.load({
       const [stats, setStats] = useState(null)
       const [statsBusy, setStatsBusy] = useState(false)
       const [statsWindow, setStatsWindow] = useState(readStatsWindow)
-      const statsRange = statsWindow.range
+      const statsRange = tab === 'stats' && statsWindow.range === 'all' ? 'month' : statsWindow.range
       const statsInvalid = statsRange === 'custom' && (!statsWindow.from || !statsWindow.to || statsWindow.from > statsWindow.to)
       const updateStatsWindow = (patch) => {
         const next = Object.assign({}, statsWindow, patch)
@@ -1982,7 +2010,7 @@ window.__ModuleLoader__.load({
       const discoverDraft = () => {
         if (!draft) return undefined
         const current = draft
-        if (current.isNew) return probeDraft()
+        if (current.isNew || current.independentKey) return probeDraft()
         return run('discover', async () => {
           const body = await request(DISCOVER_URL, 'POST', { providerId: current.originalId })
           if (body && body.ok === false) throw new Error(errorText(body))
@@ -2086,6 +2114,14 @@ window.__ModuleLoader__.load({
           return t('notice.importDsh', { providers: body.providers || 0, models: body.models || 0, skipped: (body.skipped || []).length })
         }),
         onEdit: (index) => openProvider(index),
+        onCopy: (index) => run('provider-copy', async () => {
+          const entry = providers[index]
+          if (!entry) throw new Error(t('errors.load'))
+          const result = await request('/api/apiswitch/copy-provider', 'POST', { providerId: entry.id })
+          if (result?.ok === false) throw new Error(errorText(result))
+          await load()
+          return t('notice.providerCopied')
+        }),
         onDelete: deleteProvider,
         onToggle: toggleProvider,
         onDraft: setDraft,
@@ -2119,6 +2155,7 @@ window.__ModuleLoader__.load({
               onCreate: providerActions.onCreate,
               onImport: providerActions.onImport,
               onEdit: providerActions.onEdit,
+              onCopy: providerActions.onCopy,
               onDelete: providerActions.onDelete,
               onToggle: providerActions.onToggle,
               onDraft: providerActions.onDraft,
@@ -2382,7 +2419,7 @@ function splitDSHUsage(snapshot, range, from, to, route, now = new Date()) {
 }
 
 /** Project retained relay records and direct DSH slots into the reference dashboard's daily schema. */
-function projectUsageSnapshot(source, relay, providers, route, mode) {
+function projectUsageSnapshot(source, relay, providers, route, mode, details) {
   const days = new Map()
   const configured = new Map((providers || []).map((item) => [item.id, item]))
   const number = (v) => Number.isFinite(v) && v > 0 ? v : 0
@@ -2417,6 +2454,55 @@ function projectUsageSnapshot(source, relay, providers, route, mode) {
     const provider = configured.get(slot[1])
     add(key, [slot[0], provider?.dshProvider || slot[1], slot[2], '', ...slot.slice(4, 8)])
   }
+  // Match direct session totals to the snapshot by day and provider before
+  // accepting their estimated content breakdown. Relay rows were uniquely
+  // matched to retained request records by the host.
+  const directExpected = new Map()
+  if (mode === 'original') for (const sourceDay of source?.daily || []) for (const slot of sourceDay.slots || []) {
+    if (!Array.isArray(slot) || !slot[1] || slot[1] === 'unknown' || slot[1] === route) continue
+    const key = JSON.stringify([sourceDay.date, slot[1]])
+    const parts = directExpected.get(key) || [0, 0, 0, 0]
+    for (let i = 0; i < 4; i++) parts[i] += number(slot[i + 4])
+    directExpected.set(key, parts)
+  }
+  const directGroups = new Map()
+  if (mode === 'original') for (const item of details?.direct || []) {
+    const key = JSON.stringify([item.date, item.provider])
+    const group = directGroups.get(key) || { date: item.date, parts: [0, 0, 0, 0], mix: Array(8).fill(0) }
+    for (let i = 0; i < 4; i++) group.parts[i] += number(item.parts?.[i])
+    for (let i = 0; i < 8; i++) group.mix[i] += number(item.mix?.[i])
+    directGroups.set(key, group)
+  }
+  const addMix = (day, mix) => { if (!day.mix.length) day.mix = Array(8).fill(0); for (let i = 0; i < 8; i++) day.mix[i] += number(mix?.[i]) }
+  for (const [key, group] of directGroups) {
+    const expected = directExpected.get(key)
+    if (expected && expected.every((value, i) => value === group.parts[i]) && days.has(group.date)) addMix(days.get(group.date), group.mix)
+  }
+  // If the session service is unavailable, an unchanged source day can still
+  // safely use its own aggregate classification.
+  if (mode === 'original' && !details?.available) for (const sourceDay of source?.daily || []) {
+    const day = days.get(sourceDay.date)
+    const slots = Array.isArray(sourceDay.slots) ? sourceDay.slots : []
+    const mix = Array.isArray(sourceDay.mix) ? sourceDay.mix : []
+    if (!day || !slots.length || mix.length !== 8 || !mix.every((v) => Number.isFinite(v) && v >= 0)) continue
+    if (slots.some((slot) => !Array.isArray(slot) || !slot[1] || slot[1] === 'unknown' || slot[1] === route)) continue
+    const total = slots.reduce((sum, slot) => sum + slot.slice(4, 8).reduce((n, v) => n + number(v), 0), 0)
+    if (total === number(sourceDay.tokens) && day.tokens === total && mix.reduce((sum, v) => sum + v, 0) <= total + 1) day.mix = mix.slice()
+  }
+  const paths = { ...(source?.projects || {}) }
+  for (const item of details?.relay || []) {
+    const day = days.get(item.date)
+    if (!day) continue
+    const config = configured.get(item.provider)
+    const provider = config?.dshProvider || item.provider
+    if (!provider || !day.byProvider[provider]) continue
+    addMix(day, item.mix)
+    const amount = (item.parts || []).reduce((sum, v) => sum + number(v), 0)
+    if (item.project) {
+      day.byProject[item.project] = (day.byProject[item.project] || 0) + amount
+      if (item.projectPath) paths[item.project] = item.projectPath
+    }
+  }
   const daily = [...days.values()].sort((a, b) => a.date.localeCompare(b.date))
   const byProvider = {}
   let tokens = 0, longestStreak = 0, currentStreak = 0, streak = 0, last = null
@@ -2428,7 +2514,7 @@ function projectUsageSnapshot(source, relay, providers, route, mode) {
     longestStreak = Math.max(longestStreak, streak); last = current
   }
   if (last) { const today = new Date(); const yesterday = new Date(today); yesterday.setDate(today.getDate() - 1); if (last.toDateString() === today.toDateString() || last.toDateString() === yesterday.toDateString()) currentStreak = streak }
-  return { ...(source || {}), update: null, daily, totals: { tokens, calls: 0, byProvider, longestStreak, currentStreak }, slotKeys: undefined }
+  return { ...(source || {}), projects: paths, update: null, daily, totals: { tokens, calls: 0, byProvider, longestStreak, currentStreak }, slotKeys: undefined }
 }
 
 /** Embedded dsh-profile-stats 2.4.21 UI (MIT); see THIRD_PARTY_NOTICES.md. */
@@ -6013,6 +6099,8 @@ body[data-ds-dark-theme] .dps-date{color-scheme:dark}
 .dps-ghost:hover{color:var(--dps-ink);background:var(--dps-hover)}
 .dps-ghost svg{width:15px;height:15px}
 .dps-panel-title h2 svg{display:inline-block;width:17px;height:17px;margin-right:8px;vertical-align:-3px}
+.dps-lens-wrap{position:relative;display:flex;min-width:0}
+.dps-lens-wrap > .dps-panel{flex:1;min-width:0}
 .dps-lens-body{flex:1 1 auto;display:flex;flex-wrap:wrap;align-items:center;align-content:center;gap:16px 24px}
 .dps-lens-ring{position:relative;flex:0 0 auto;width:112px;height:112px}
 .dps-lens-ring svg{display:block;width:100%;height:100%;overflow:visible}
@@ -7215,7 +7303,9 @@ body[data-ds-dark-theme] .dps-cost-tag:not([data-error="true"]){background:color
             { className: 'dps-grid', 'data-row': 'charts' },
             // 模型分布不跟顶部范围走
             h(ModelCard, { daily, today }),
-            h('div', { style: { position: 'relative' } }, h(LensCard, { totals: lensTotals }), props.projectSnapshot ? h('div', { style: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--dsh-background-color, #fff)', opacity: 0.94, borderRadius: '16px', padding: '20px', textAlign: 'center' } }, '内容分类未记录，暂无数据') : null),
+            h('div', { className: 'dps-lens-wrap' },
+              h(LensCard, { totals: props.projectSnapshot ? { tokens: lensTotals.mix.reduce((sum, value) => sum + value, 0), mix: lensTotals.mix } : lensTotals }),
+              props.projectSnapshot && !lensTotals.mix.some((value) => value > 0) ? h('div', { style: { position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--dsh-background-color, #fff)', opacity: 0.94, borderRadius: '16px', padding: '20px', textAlign: 'center' } }, '当前范围没有匹配到会话分类，点击刷新可重新检查') : null),
           ),
           h(
             'div',

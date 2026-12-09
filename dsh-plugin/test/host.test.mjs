@@ -30,7 +30,7 @@ function fakeContext() {
       return dispose
     },
     llm: {
-      listProviders() { return [{ id: 'apiswitch', name: 'APISwitch' }, { id: 'source', name: 'Source' }] },
+      listProviders() { return [{ id: 'apiswitch', name: 'APISwitch' }, { id: 'source', name: 'Source', baseURL: 'https://source.example.invalid/v1', api: 'openai-completions' }] },
       async listModels() { return [{ id: 'test-model', name: 'Test Model' }] },
       registerAdapter(providers, adapter) {
         adapters.push({ providers, adapter })
@@ -116,10 +116,12 @@ test('apply registers the panel API on the web server', async () => {
   await withPlugin(async ({ routes }) => {
     assert.deepEqual([...routes.keys()].sort(), [
       '/api/apiswitch/config',
+      '/api/apiswitch/copy-provider',
       '/api/apiswitch/discover',
       '/api/apiswitch/import-dsh',
       '/api/apiswitch/logs',
       '/api/apiswitch/probe',
+      '/api/apiswitch/session-details',
       '/api/apiswitch/state',
       '/api/apiswitch/stats'
     ])
@@ -157,6 +159,12 @@ test('DSH import reuses source routes and is idempotent', async () => {
     assert.equal(state.config.providers.length, 1)
     assert.equal(state.config.providers[0].dshProvider, 'source')
     assert.equal(state.config.providers[0].models[0].id, 'test-model')
+    const copied = JSON.parse((await invoke(routes.get('/api/apiswitch/copy-provider'), { method: 'POST', body: JSON.stringify({ providerId: state.config.providers[0].id }) })).body)
+    assert.equal(copied.config.providers[1].dshProvider, 'source')
+    assert.equal(copied.config.providers[1].baseUrl, 'https://source.example.invalid/v1')
+    assert.equal(copied.config.providers[1].internalOnly, true)
+    const afterCopy = JSON.parse((await invoke(routes.get('/api/apiswitch/state'))).body)
+    assert.equal(afterCopy.catalog.length, 1)
   })
 })
 
@@ -247,4 +255,64 @@ test('stopping the plugin closes the loopback endpoint', async () => {
   disposeAll()
   await assert.rejects(fetch('http://127.0.0.1:' + port + '/health'))
   await rm(home, { recursive: true, force: true })
+})
+
+
+test('copying a provider preserves secrets and models without adding DSH catalog entries', async () => {
+  await withPlugin(async ({ routes, home }) => {
+    const config = { providers: [{ id: 'up', baseUrl: 'https://example.invalid/v1', apiKey: 'sk-test-secret', headers: { 'X-Example': 'secret' }, models: [{ id: 'm' }] }], unifiedModels: [] }
+    assert.equal((await invoke(routes.get('/api/apiswitch/config'), { method: 'PUT', body: JSON.stringify(config) })).status, 200)
+    const copy = () => invoke(routes.get('/api/apiswitch/copy-provider'), { method: 'POST', body: JSON.stringify({ providerId: 'up' }) })
+    const first = JSON.parse((await copy()).body)
+    assert.equal(first.providerId, 'up-copy')
+    assert.equal(first.config.providers[1].apiKey, undefined)
+    assert.equal(first.config.providers[1].internalOnly, true)
+    assert.equal(JSON.parse((await copy()).body).providerId, 'up-copy-2')
+    const state = JSON.parse((await invoke(routes.get('/api/apiswitch/state'))).body)
+    assert.deepEqual(state.catalog.map((item) => item.id), ['up/m'])
+    const saved = await (await import('../lib/native/config.js')).loadConfig(home)
+    assert.equal(saved.config.providers[1].apiKey, 'sk-test-secret')
+    assert.equal(saved.config.providers[1].headers['X-Example'], 'secret')
+    assert.equal(saved.config.providers[1].models[0].id, 'm')
+    const again = await invoke(routes.get('/api/apiswitch/config'), { method: 'PUT', body: JSON.stringify(state.config) })
+    assert.equal(again.status, 200)
+    assert.equal((await (await import('../lib/native/config.js')).loadConfig(home)).config.providers[1].internalOnly, true)
+    const foreign = await invoke(routes.get('/api/apiswitch/copy-provider'), { method: 'POST', headers: { 'sec-fetch-site': 'cross-site' }, body: JSON.stringify({ providerId: 'up' }) })
+    assert.equal(foreign.status, 403)
+  })
+})
+
+
+test('an existing DSH copy can be converted to a separate API key without changing its source', async () => {
+  await withPlugin(async ({ routes, home }) => {
+    await invoke(routes.get('/api/apiswitch/import-dsh'), { method: 'POST', body: '{}' })
+    const initial = JSON.parse((await invoke(routes.get('/api/apiswitch/state'))).body)
+    const source = initial.config.providers[0]
+    await invoke(routes.get('/api/apiswitch/copy-provider'), { method: 'POST', body: JSON.stringify({ providerId: source.id }) })
+    const updated = JSON.parse((await invoke(routes.get('/api/apiswitch/state'))).body).config
+    const copy = updated.providers[1]
+    copy.dshProvider = ''
+    copy.baseUrl = 'https://example.invalid/v1'
+    copy.apiKey = 'copy-secret'
+    const response = await invoke(routes.get('/api/apiswitch/config'), { method: 'PUT', body: JSON.stringify(updated) })
+    assert.equal(response.status, 200)
+    const stored = (await (await import('../lib/native/config.js')).loadConfig(home)).config
+    assert.equal(stored.providers[0].dshProvider, 'source')
+    assert.equal(stored.providers[1].dshProvider, undefined)
+    assert.equal(stored.providers[1].apiKey, 'copy-secret')
+    assert.equal(stored.providers[1].internalOnly, true)
+    assert.deepEqual(JSON.parse(response.body).catalog.map((item) => item.id), [source.id + '/test-model'])
+  })
+})
+
+
+test('existing DSH copies without an address receive a safe URL suggestion', async () => {
+  await withPlugin(async ({ routes }) => {
+    const config = { providers: [{ id: 'source-copy', dshProvider: 'source', internalOnly: true, models: [{ id: 'test-model' }] }], unifiedModels: [] }
+    const saved = await invoke(routes.get('/api/apiswitch/config'), { method: 'PUT', body: JSON.stringify(config) })
+    assert.equal(saved.status, 200)
+    const state = JSON.parse((await invoke(routes.get('/api/apiswitch/state'))).body)
+    assert.equal(state.config.providers[0].suggestedBaseUrl, 'https://source.example.invalid/v1')
+    assert.equal(state.config.providers[0].baseUrl, '')
+  })
 })

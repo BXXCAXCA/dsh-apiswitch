@@ -9,6 +9,8 @@ import { modelCatalog, hasUpstream } from './models.js'
 import { diagnostics } from './routing.js'
 import { readRecords, readRetainedRecords, summarize, summarizeUsage } from './logs.js'
 import { listUpstreamModels } from './openai.js'
+import { sessionDetails } from './session-details.js'
+import { dshProviderUrl } from './dsh-provider-url.js'
 
 /** Route table: exact paths, one handler signature for the host to register. */
 export function apiRoutes(context) {
@@ -16,11 +18,25 @@ export function apiRoutes(context) {
     { method: 'GET', path: '/api/apiswitch/state', handler: (req, res) => state(context, res) },
     { method: 'PUT', path: '/api/apiswitch/config', handler: (req, res, body) => replaceConfig(context, res, body) },
     { method: 'GET', path: '/api/apiswitch/logs', handler: (req, res, url) => logs(context, res, url) },
+    { method: 'GET', path: '/api/apiswitch/session-details', handler: (req, res, url) => details(context, res, url) },
     { method: 'GET', path: '/api/apiswitch/stats', handler: (req, res, url) => stats(context, res, url) },
     { method: 'POST', path: '/api/apiswitch/discover', handler: (req, res, body) => discover(context, res, body) },
     { method: 'POST', path: '/api/apiswitch/probe', handler: (req, res, body) => probe(context, res, body) },
+    { method: 'POST', path: '/api/apiswitch/copy-provider', handler: (req, res, body) => copyProvider(context, res, body) },
     { method: 'POST', path: '/api/apiswitch/import-dsh', handler: (req, res) => importDsh(context, res) }
   ]
+}
+
+async function details(context, res, url) {
+  const query = context.getSessionQuery?.()
+  if (!query) return sendJson(res, 200, { ok: true, available: false, direct: [], relay: [] })
+  const now = Date.now()
+  if (url?.searchParams?.get('refresh') === '1' || !context.detailsCache || now - context.detailsCache.time > 30000) {
+    const records = await readRetainedRecords(context.home)
+    const result = await sessionDetails(query, records, context.providerId)
+    context.detailsCache = { time: now, result }
+  }
+  sendJson(res, 200, { ok: true, ...context.detailsCache.result })
 }
 
 async function stats(context, res, url) {
@@ -53,6 +69,23 @@ async function stats(context, res, url) {
   }
   const records = await readRetainedRecords(context.home)
   sendJson(res, 200, { ok: true, range: requested, ...(requested === 'custom' ? { from, to } : {}), summary: summarizeUsage(records, requested, Date.now(), bounds) })
+}
+
+async function copyProvider(context, res, body) {
+  const sourceId = typeof body?.providerId === 'string' ? body.providerId : ''
+  const current = await context.getConfig()
+  const source = current.providers.find((provider) => provider.id === sourceId)
+  if (!source) return sendJson(res, 404, { ok: false, error: 'provider-not-found' })
+  const ids = new Set(current.providers.map((provider) => provider.id))
+  const base = source.id + '-copy'
+  let id = base
+  for (let n = 2; ids.has(id); n++) id = base + '-' + n
+  const inheritedUrl = source.baseUrl || (source.dshProvider ? await dshProviderUrl(source.dshProvider, { llm: context.llm }) : '')
+  const copy = { ...source, id, label: source.label + ' (副本)', internalOnly: true, baseUrl: inheritedUrl,
+    headers: { ...source.headers }, models: source.models.map((model) => ({ ...model })) }
+  const saved = await context.setConfig({ ...current, providers: [...current.providers, copy] })
+  if (context.onConfigChanged !== undefined) context.onConfigChanged(saved)
+  sendJson(res, 200, { ok: true, providerId: id, config: redactConfig(saved) })
 }
 
 async function importDsh(context, res) {
@@ -103,9 +136,13 @@ async function state(context, res) {
   } catch {
     totals = null
   }
+  const safeConfig = redactConfig(config)
+  await Promise.all(safeConfig.providers.map(async (provider) => {
+    if (provider.internalOnly && provider.dshProvider && !provider.baseUrl) provider.suggestedBaseUrl = await dshProviderUrl(provider.dshProvider, { llm: context.llm })
+  }))
   sendJson(res, 200, {
     ok: true,
-    config: redactConfig(config),
+    config: safeConfig,
     catalog: modelCatalog(config),
     hasUpstream: hasUpstream(config),
     health: diagnostics(context.routerState),

@@ -57,6 +57,7 @@ function normalizeProvider(raw, index) {
     apiKeyEnv: typeof raw?.apiKeyEnv === 'string' ? raw.apiKeyEnv.trim() : '',
     headers: isPlainObject(raw?.headers) ? { ...raw.headers } : {},
     enabled: raw?.enabled !== false,
+    internalOnly: raw?.internalOnly === true,
     timeoutMs: positiveInt(raw?.timeoutMs, 120000),
     models: models.map((model, position) => normalizeModel(model, id, position))
   }

@@ -68,3 +68,14 @@ test('dashboard slots group recorded usage by hour, final provider and upstream 
   assert.equal(slots.length, 2)
   assert.deepEqual(slots.find((slot) => slot[1] === 'p').slice(4), [70, 45, 0, 7])
 })
+
+
+test('dashboard normalizes real upstream names while keeping V4 and V4.1 separate', () => {
+  const now = new Date(2026, 11, 9, 12).getTime()
+  const models = ['deepseek-v4.1-flash', 'deepseek-ai/DeepSeek-V4.1-Flash-1017', 'deepseek-v4-flash']
+  const records = models.map((upstreamModel) => ({ ts: now, provider: 'p', upstreamModel, usage: { inputTokens: 10 } }))
+  const slots = summarizeUsage(records, 'all', now).usageSlots
+  assert.equal(slots.length, 2)
+  assert.equal(slots.find((slot) => slot[2] === 'deepseek-v4-1-flash')[4], 20)
+  assert.equal(slots.find((slot) => slot[2] === 'deepseek-v4-flash')[4], 10)
+})
