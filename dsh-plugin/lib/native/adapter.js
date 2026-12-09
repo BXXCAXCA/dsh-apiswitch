@@ -75,11 +75,39 @@ export function createAdapter({ getConfig, engine, llm, providerId = 'apiswitch'
       return Promise.resolve(entries.map((entry) => modelInfo(provider, String(entry.id), entry)))
     },
 
-    resolveModel(provider, model) {
+    async resolveModel(provider, model, signal) {
       const config = getConfig()
       const resolved = resolveModelEntry(config, model)
       const catalogEntry = modelCatalog(config).find((entry) => entry.id === model)
-      return Promise.resolve(modelInfo(provider, model, catalogEntry ?? resolved?.record ?? { id: model, label: model }))
+      const result = modelInfo(provider, model, catalogEntry ?? resolved?.record ?? { id: model, label: model })
+      const candidates = resolved?.record.candidates ?? []
+      const metadata = await Promise.all(candidates.map(async (candidate) => {
+        const upstream = config.providers.find((item) => item.id === candidate.provider)
+        if (!upstream?.dshProvider || upstream.dshProvider === providerId || typeof llm?.resolveModelInfo !== 'function') return undefined
+        try { return await llm.resolveModelInfo(upstream.dshProvider, candidate.model, signal) } catch { return undefined }
+      }))
+      const windows = metadata.map((item) => item?.context?.contextWindow)
+      if (!result.context && windows.length > 0 && windows.every((value) => Number.isSafeInteger(value) && value > 0)) {
+        result.context = { contextWindow: Math.min(...windows) }
+      }
+      const reasons = metadata.map((item) => item?.reasoning)
+      if (reasons.length > 0 && reasons.every((item) => Array.isArray(item?.efforts) && item.efforts.length > 0)) {
+        const efforts = reasons[0].efforts.filter((effort) => reasons.every((item) => item.efforts.some((other) => other.id === effort.id)))
+        if (efforts.length > 0) result.reasoning = { efforts }
+      }
+      // The user can expose this model under its official id, including as a
+      // unified route whose providers use different upstream model names.
+      if (resolved && /(?:^|\/)deepseek-v4\.1-flash-1017$/i.test(model)) {
+        if (!result.context) result.context = { contextWindow: 1048576 }
+        if (!result.reasoning) result.reasoning = {
+          efforts: [
+            { id: 'low', name: 'Low' },
+            { id: 'high', name: 'High' },
+            { id: 'max', name: 'Max' }
+          ]
+        }
+      }
+      return result
     },
 
     async prepareCall(provider, model, signal) {
@@ -95,7 +123,8 @@ export function createAdapter({ getConfig, engine, llm, providerId = 'apiswitch'
             model,
             messages: toWireMessages(options),
             tools: toWireTools(options?.tools),
-            requestId: options?.requestId
+            requestId: options?.requestId,
+            reasoningEffort: options?.reasoningEffort
           }
           if (callerSignal !== undefined) request.signal = callerSignal
           return toHarnessChunks(engine.stream(request), { signal: callerSignal })
@@ -145,7 +174,7 @@ async function* streamCandidates({ getConfig, engine, llm, providerId, model, en
       try {
         const stream = source
           ? llm.stream({ ...options, provider: source, model: attempt.model.id, signal })
-          : toHarnessChunks(engine.stream({ model: attempt.provider.id + '/' + attempt.model.id, messages: toWireMessages(options), tools: toWireTools(options?.tools), signal, suppressLog: true, suppressHealth: true, maxRetries: 0 }), { signal })
+          : toHarnessChunks(engine.stream({ model: attempt.provider.id + '/' + attempt.model.id, messages: toWireMessages(options), tools: toWireTools(options?.tools), reasoningEffort: options?.reasoningEffort, signal, suppressLog: true, suppressHealth: true, maxRetries: 0 }), { signal })
         for await (const chunk of stream) {
           if (chunk?.type === 'usage') usage = chunk.usage ?? null
           if (chunk?.type === 'finish') {

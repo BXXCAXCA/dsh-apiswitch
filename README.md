@@ -2,7 +2,7 @@
 
 DSH APISwitch 是面向 DeepSeek Harness（DSH）的本地供应商路由插件。它在 DSH 中提供一个稳定的 `apiswitch` 供应商，将多个上游模型组合成统一模型；当前候选发生可重试的故障时，按配置切换到其他候选。
 
-项目地址：[github.com/BXXCAXCA/dsh-apiswitch](https://github.com/BXXCAXCA/dsh-apiswitch) · npm 包名：`dsh-apiswitch` · 当前插件版本：`1.0.2`
+项目地址：[github.com/BXXCAXCA/dsh-apiswitch](https://github.com/BXXCAXCA/dsh-apiswitch) · npm 包名：`dsh-apiswitch` · 当前插件版本：`1.0.3`
 
 ## 功能
 
@@ -46,6 +46,8 @@ dsh plugin --profile desktop remove dsh-apiswitch
 4. 在 **日志** 查看实际使用的上游与切换明细；在 **故障转移统计** 查看汇总。
 
 如果还没有配置统一模型，插件会列出已启用供应商的直通模型；仅供 APISwitch 内部使用的副本不会出现在直通模型列表中。
+
+名为 `DeepSeek-V4.1-Flash-1017` 的模型默认使用 1,048,576 token 上下文并提供 low、high、max 思考强度；已配置的上下文容量优先。不同供应商的容量和支持的参数可能不同，请按实际服务调整上下文及候选。
 
 ### 给副本设置不同的 API Key
 

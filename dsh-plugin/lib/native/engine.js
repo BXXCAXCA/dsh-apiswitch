@@ -61,7 +61,8 @@ export function createEngine({ getConfig, routerState = createRouterState(), app
               tools: request.tools,
               toolChoice: request.toolChoice,
               temperature: request.temperature,
-              maxTokens: request.maxTokens
+              maxTokens: request.maxTokens,
+              reasoningEffort: request.reasoningEffort
             }, { signal: request.signal })
             for await (const event of events) {
               if (event.kind === 'usage' || event.kind === 'finish') {

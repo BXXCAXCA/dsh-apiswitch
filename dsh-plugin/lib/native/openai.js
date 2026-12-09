@@ -76,6 +76,7 @@ export async function* streamChat(provider, request, options = {}) {
     ...(request.tools !== undefined && request.tools.length > 0 ? { tools: request.tools } : {}),
     ...(request.toolChoice !== undefined ? { tool_choice: request.toolChoice } : {}),
     ...(request.temperature !== undefined ? { temperature: request.temperature } : {}),
+    ...(request.reasoningEffort !== undefined ? { reasoning_effort: request.reasoningEffort } : {}),
     ...(request.maxTokens !== undefined && request.maxTokens > 0 ? { max_tokens: request.maxTokens } : {})
   })
   const consumer = new AbortController()

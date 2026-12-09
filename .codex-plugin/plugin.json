@@ -1,6 +1,6 @@
 {
   "name": "apiswitch-deepseek-harness",
-  "version": "1.0.2",
+  "version": "1.0.3",
   "description": "Native APISwitch router for DeepSeek Harness: switch providers and models behind one stable route.",
   "author": {
     "name": "BXXCAXCA",
