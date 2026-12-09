@@ -37,13 +37,13 @@
   ],
   "license": "MIT",
   "author": "BXXCAXCA",
-  "homepage": "https://github.com/BXXCAXCA/apiswitch-deepseek-harness",
+  "homepage": "https://github.com/BXXCAXCA/dsh-apiswitch",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/BXXCAXCA/apiswitch-deepseek-harness.git"
+    "url": "git+https://github.com/BXXCAXCA/dsh-apiswitch.git"
   },
   "bugs": {
-    "url": "https://github.com/BXXCAXCA/apiswitch-deepseek-harness/issues"
+    "url": "https://github.com/BXXCAXCA/dsh-apiswitch/issues"
   },
   "engines": {
     "dsh": ">=0.2.2-rc.1 <0.3.0-0",
