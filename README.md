@@ -2,7 +2,7 @@
 
 DSH APISwitch 是面向 DeepSeek Harness（DSH）的本地供应商路由插件。它在 DSH 中提供一个稳定的 `apiswitch` 供应商，将多个上游模型组合成统一模型；当前候选发生可重试的故障时，按配置切换到其他候选。
 
-项目地址：[github.com/BXXCAXCA/dsh-apiswitch](https://github.com/BXXCAXCA/dsh-apiswitch) · npm 包名：`dsh-apiswitch` · 当前插件版本：`1.0.0`
+项目地址：[github.com/BXXCAXCA/dsh-apiswitch](https://github.com/BXXCAXCA/dsh-apiswitch) · npm 包名：`dsh-apiswitch` · 当前插件版本：`1.0.1`
 
 ## 功能
 

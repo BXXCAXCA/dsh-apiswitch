@@ -48,6 +48,24 @@ export function createAdapter({ getConfig, engine, llm, providerId = 'apiswitch'
       return { mode: 'normal', maxRetries: 0 }
     },
 
+    imageRequestPricing() {
+      // APISwitch does not declare provider-specific visual-token pricing.
+      // Match the harness adapter default so context metering can use its
+      // neutral estimate instead of failing during compaction.
+      return undefined
+    },
+
+    imageRequestTarget(_provider, _model, image) {
+      // Match LlmAdapter's default projection: preserve normalized dimensions
+      // and byte size. APISwitch's wire conversion remains text-only.
+      return {
+        width: image.width,
+        height: image.height,
+        maxImageBytes: image.bytes,
+        imageTargetBytes: image.bytes
+      }
+    },
+
     listModels(provider) {
       const entries = modelCatalog(getConfig())
       return Promise.resolve(entries.map((entry) => modelInfo(provider, String(entry.id), entry)))

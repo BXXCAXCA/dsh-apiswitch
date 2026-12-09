@@ -26,7 +26,7 @@ dsh plugin --profile <profile> add "https://github.com/BXXCAXCA/dsh-apiswitch.gi
 # or from a local checkout / tarball
 dsh plugin --profile <profile> add ./dsh-plugin
 npm pack ./dsh-plugin
-dsh plugin --profile <profile> add ./dsh-apiswitch-1.0.0.tgz
+dsh plugin --profile <profile> add ./dsh-apiswitch-1.0.1.tgz
 ```
 
 Verify the layer without launching the GUI:
