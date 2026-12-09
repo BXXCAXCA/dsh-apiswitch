@@ -1,146 +1,98 @@
-# APISwitch for DeepSeek Harness
+# DSH APISwitch
 
-APISwitch for DeepSeek Harness is a plugin-focused fork of
-[APISwitch](https://github.com/BXXCAXCA/apiswitch). It runs a **native, multi-provider model
-router inside DeepSeek Harness**: the harness talks to one provider id, and which real provider or
-model answers is decided on the plugin side. Switching a provider never touches a workspace, a
-`.env`, or the harness configuration.
+DSH APISwitch 是面向 DeepSeek Harness（DSH）的本地供应商路由插件。它在 DSH 中提供一个稳定的 `apiswitch` 供应商，将多个上游模型组合成统一模型；当前候选发生可重试的故障时，按配置切换到其他候选。
 
-Version: `1.0.0`
+项目地址：[github.com/BXXCAXCA/dsh-apiswitch](https://github.com/BXXCAXCA/dsh-apiswitch) · 当前插件版本：`1.0.0`
 
-## Why
+## 功能
 
-Harness stores a provider, an endpoint and a credential per model. When a provider changes, every
-workspace that names that provider has to change with it. APISwitch removes that coupling:
+- **供应商管理**：添加 OpenAI Chat Completions 兼容接口，或从 DSH 导入已有供应商和模型。导入的供应商继续由 DSH 管理连接与凭据。
+- **供应商复制**：复制配置和模型供 APISwitch 使用，副本不会自动加入 DSH 模型列表。DSH 供应商的副本可选择使用独立 API Key；启用后会优先带入可读取的原接口地址，并由 APISwitch 直接连接。
+- **统一模型与故障转移**：将多个“供应商 / 模型”组成候选列表，支持按顺序或轮询选择。请求不会被固定限制为最多三个候选。
+- **限流冷却**：对确认的 429 / RATE_LIMIT 逐步延长冷却时间，减少持续撞限流的请求。
+- **日志与统计**：查看请求结果、候选尝试和故障转移；通过侧边栏的 **APISwitch** 查看中转用量、供应商用量及故障转移统计。
 
-- One stable route id, `apiswitch`, forever.
-- Any number of upstream providers (DeepSeek, GLM, Qwen, ModelScope, any OpenAI-compatible API).
-- Unified model ids such as `deepseek-v4-pro` that fan out to an ordered candidate list with
-  failover, cooldown and round-robin.
-- Everything is configured in Harness itself: **设置 → APISwitch**.
+插件原生运行在 DSH 中，不依赖 Python 服务或独立前端。直接连接上游时使用 OpenAI Chat Completions 兼容协议；本路由不补充图像能力，图像内容会转为文本占位提示。
 
-Scope: provider and model switching only. No protocol conversion beyond the OpenAI Chat
-Completions wire format, and no image-capability supplementation — image blocks on this route are
-replaced with a short text placeholder.
+## 安装
 
-## Install
+要求 DSH `>=0.2.2-rc.1 <0.3.0-0`，项目声明验证版本为 `0.2.2-rc.5`。DSH 运行环境需提供 Node.js 20 或更高版本。
 
-The repository ships a DSH bundle in `dsh-plugin/` (package `apiswitch-deepseek-harness-dsh`).
+在项目目录的 PowerShell 中安装到桌面配置：
 
 ```powershell
+git clone https://github.com/BXXCAXCA/dsh-apiswitch.git
+Set-Location dsh-apiswitch
 dsh plugin --profile desktop add .\dsh-plugin
+```
+
+重启 DSH，在 **设置 → APISwitch** 配置插件；也可通过左侧 **APISwitch** 进入统计页面。若需要检查插件层是否已加载：
+
+```powershell
 dsh --profile desktop --dump-config | Select-String apiswitch
 ```
 
-Restart Harness and open **设置 → APISwitch** (also listed under **插件 → APISwitch**). The row
-inserted by the bundle is:
-
-```yaml
-- insert:
-    - id: apiswitch-deepseek-harness
-      name: apiswitch-deepseek-harness-dsh
-```
-
-Optional row config:
-
-```yaml
-      config:
-        home: 'C:\custom\data\directory'   # default: APISWITCH_HOME, else $DSH_HOME/apiswitch
-        providerId: apiswitch                  # route id shown in Harness
-        gatewayPort: 0                         # 0 = any free loopback port
-```
-
-Remove it with `dsh plugin --profile desktop remove apiswitch-deepseek-harness-dsh`.
-
-## Configure
-
-The panel has three tabs. Everything is stored in one JSON document and applied to the next model
-call; no restart is needed.
-
-1. **供应商 (Providers)** — add an upstream: id, label, base URL, API key (or an environment
-   variable name), extra headers, timeout, and the models it serves. **探测 (probe)** and
-   **获取模型 (discover)** read the endpoint's `/v1/models` so model rows can be added by clicking.
-2. **统一模型 (Unified models)** — create the model id Harness will see, then chain candidates
-   `provider/model` in priority order. Strategy is `priority` (fail over down the list) or
-   `round-robin` (rotate the starting point). With no unified model defined the route still works
-   as a passthrough catalog named `<provider>/<model>`.
-3. **日志 (Logs)** — one record per call: model, chosen provider, upstream model, latency, tokens,
-   and the error when it failed.
-
-Until a provider is saved the picker only shows `apiswitch` with no models, which is expected.
-
-## How switching works
-
-1. Pick `apiswitch` (or a unified model id) in Harness as usual.
-2. Harness sends the request to the plugin's adapter — in-process, no network hop.
-3. The engine plans attempts from the unified model's candidate list, skips cooling candidates,
-   and streams the first one that answers.
-4. A retryable failure before the first token moves to the next candidate. A failure after the
-   first token is surfaced instead of silently retried, so the user never sees a spliced answer.
-
-Retry classification, token accounting (`inputTokens` excludes cached prompt tokens), tool calls,
-reasoning blocks and finish reasons are translated to the harness vocabulary in
-`dsh-plugin/lib/native/`. The contract is documented with path/line references in
-[docs/native-adapter-spec.md](docs/native-adapter-spec.md).
-
-## Optional: use the route outside Harness
-
-The host half also serves a loopback-only OpenAI-compatible endpoint, so scripts and other tools can
-use the same routing. It is on by default on a free port (reported by the panel as the base URL).
-
-```dotenv
-DEEPSEEK_BASE_URL=http://127.0.0.1:<port>/v1
-DEEPSEEK_API_KEY=<gateway token, if one is configured>
-```
-
-`GET /v1/models` lists the unified catalog, `POST /v1/chat/completions` accepts streaming and
-non-streaming requests, and `GET /health` answers without credentials. Set a token in the panel's
-settings if other local users must not call it; an empty token means "loopback callers only".
-
-## Where state lives
-
-| What | Where |
-| --- | --- |
-| Configuration | `$APISWITCH_HOME/config.json` (mode 0600), else `$DSH_HOME/apiswitch/config.json`, else `%LOCALAPPDATA%\APISwitchDeepSeekHarness\native\config.json` |
-| Request log | `requests.jsonl` next to it |
-| Secrets | only in `config.json`; the browser API returns `hasApiKey` / `hasHeaders` instead of values |
-
-Deleting `config.json` resets the plugin to an empty default the next time Harness starts.
-
-## Host API
-
-Registered with `ctx.webServer.register` (same-origin only; mutating routes require a JSON body):
-
-| Method | Path | Purpose |
-| --- | --- | --- |
-| GET | `/api/apiswitch/state` | config (redacted), catalog, routing health, totals, endpoint info |
-| PUT | `/api/apiswitch/config` | replace the configuration (empty `apiKey`/`headers` keep the saved values) |
-| GET | `/api/apiswitch/logs?limit=200` | recent call records, newest first, plus a summary |
-| POST | `/api/apiswitch/discover` | `{ providerId }` → models served by a saved provider |
-| POST | `/api/apiswitch/probe` | `{ provider }` → models served by an unsaved draft |
-
-## Legacy: the Python gateway
-
-Earlier releases shipped a FastAPI gateway (`backend/`), a Vue console (`frontend/`) and the
-PowerShell lifecycle scripts (`scripts/start-plugin.ps1`, `connect-harness.ps1`,
-`stop-plugin.ps1`). They remain in the repository for the standalone desktop build, but **the DSH
-bundle no longer uses them**: version 1.0.0 has no Python dependency, no sidecar process, and no
-workspace `.env` rewriting. Do not run both paths against the same data directory.
-
-## Development
-
-```bash
-cd dsh-plugin
-node --test          # 60+ tests: adapter contract, engine failover, gateway, host routes, panel
-```
-
-Legacy checks (only needed when touching the Python console):
+卸载插件：
 
 ```powershell
-python -m pytest backend/tests -q
-python -m ruff check backend --select F,E9
-Set-Location frontend; npm ci; npm run test; npm run build
+dsh plugin --profile desktop remove apiswitch-deepseek-harness-dsh
 ```
 
-Compatibility: `engines.dsh >=0.2.2-rc.1 <0.3.0-0`, verified against Harness `0.2.2-rc.5`.
-The bundle keeps the endpoint on `127.0.0.1` and never prints provider keys.
+包名仍是 `apiswitch-deepseek-harness-dsh`；GitHub 仓库改名不会自动改变插件包名。
+
+## 快速配置
+
+1. 在 **设置 → APISwitch → 供应商** 中点击“导入 DSH 供应商与模型”，或手动添加兼容接口地址、API Key 和模型。
+2. 在 **统一模型** 中新建一个模型，为它添加候选供应商和模型，调整顺序并选择策略。
+3. 在 DSH 模型选择器中选择 `apiswitch` 下的统一模型，发起一次请求。
+4. 在 **日志** 查看实际使用的上游与切换明细；在 **故障转移统计** 查看汇总。
+
+如果还没有配置统一模型，插件会列出已启用供应商的直通模型；仅供 APISwitch 内部使用的副本不会出现在直通模型列表中。
+
+### 给副本设置不同的 API Key
+
+在供应商卡片点击 **复制 → 编辑**。如果副本来自 DSH 供应商，勾选 **使用独立 API Key**，确认自动填入的接口地址，再填写新密钥并保存。如果无法读取原地址，请手动填写。
+
+独立连接需要对应上游提供 OpenAI Chat Completions 兼容接口。原 DSH 供应商的配置不会被修改；新密钥保存在 APISwitch 本机配置中。
+
+## 重试与冷却
+
+- 输出开始前，可重试的失败会在同一候选上立即重试最多 3 次，即最多 4 次尝试，然后才切换到下一个可用候选。429 也遵循这条规则。
+- 不适合重试的请求错误、调用取消等情况不会按上述方式反复重试；输出开始后发生的错误会直接返回，避免拼接不同回答。
+- 同一供应商 / 模型连续确认限流后，冷却依次为：**1 分钟 → 5 分钟 → 30 分钟 → 1 小时 → 5 小时 → 下一个本地午夜 → 24 小时 → 7 天**，之后上限为 7 天。成功调用会重置该候选的限流计数。
+- 非 429 故障使用配置的失败阈值和冷却时间；普通冷却候选在健康候选之后尝试，429 冷却中的候选会跳过。健康状态保存在内存中，重启后重置。
+
+## 用量与日志
+
+侧边栏中有两个独立的用量页面：
+
+| 页面 | 统计范围 |
+| --- | --- |
+| **中转用量** | APISwitch 保留日志中记录到用量的请求，按最终上游归集。 |
+| **供应商用量** | DSH 直接调用用量加上 APISwitch 中转用量，按原供应商归集。中转用量已包含在此页面中，两个页面的数字不要相加。 |
+
+供应商用量需要安装并启用 [dsh-profile-stats](https://github.com/Lovenndme/dsh-profile-stats)，以读取本机会话统计。内容分类沿用其基于会话内容的估算方法；APISwitch 只对能够可靠匹配的记录补充项目和分类，因此历史数据可能不完整。费用数字依赖模型价格和供应商计费设置，并非供应商账单。
+
+**故障转移统计**支持本日、本周、本月及自定义日期范围，范围保存在当前设备。统计和日志仅覆盖仍保留的 APISwitch 请求记录：当前日志及最多两个轮转文件，单个文件在达到约 2 MB 后轮转。旧记录可能缺少用量或候选明细；已轮转删除的记录不会计入。
+
+## 数据与安全
+
+- 配置和请求日志位于 `APISWITCH_HOME` 指定目录；否则优先使用 `DSH_HOME/apiswitch`，再使用系统本地应用数据目录。
+- 直接连接供应商的密钥保存在本机配置中，浏览器接口不会返回密钥或自定义请求头的明文。通过 DSH 导入且未改为独立连接的供应商继续使用 DSH 管理的凭据。
+- 可选的 OpenAI 兼容网关仅监听 `127.0.0.1`；可在插件设置中配置令牌。
+- 内容分类需要读取本机会话以进行估算，不会把会话正文放进统计接口返回的数据。
+
+## 开发与测试
+
+```powershell
+Set-Location dsh-plugin
+node --test
+```
+
+构建项目安装归档：
+
+```powershell
+.\scripts\package-plugin.ps1 -Clean
+```
+
+插件实现位于 [`dsh-plugin/`](dsh-plugin/)，适配器设计说明见 [`docs/native-adapter-spec.md`](docs/native-adapter-spec.md)。仓库中的旧版 Python / Vue 组件不参与当前 DSH 原生插件运行。第三方代码许可见 [`dsh-plugin/THIRD_PARTY_NOTICES.md`](dsh-plugin/THIRD_PARTY_NOTICES.md)。

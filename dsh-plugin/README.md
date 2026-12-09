@@ -38,7 +38,7 @@ dsh --profile <profile> --dump-config | grep -A3 apiswitch
 
 Remove it again with `dsh plugin --profile <profile> remove apiswitch-deepseek-harness-dsh`.
 
-A git install (`github:BXXCAXCA/apiswitch-deepseek-harness`) runs `prepare` builds, which pnpm 10
+A git install (`github:BXXCAXCA/dsh-apiswitch`) runs `prepare` builds, which pnpm 10
 blocks until the profile allows them; the tarball avoids that.
 
 ## Configure
@@ -68,8 +68,8 @@ append-only `requests.jsonl` next to it.
 ## How switching works
 
 1. The harness model picker lists the unified models (or, before any is declared, every enabled
-   upstream model as `provider/model`).
-2. The adapter forwards a request to the engine in-process.
+   upstream model as `provider/model`, excluding internal-only provider copies).
+2. The adapter forwards a request in-process; imported DSH providers use their original DSH adapters.
 3. The engine orders candidates by priority (or rotates for `round-robin`), skips candidates in
    cooldown, and streams the first one that answers.
 4. A retryable failure before the first token fails over to the next candidate; anything after the
@@ -88,6 +88,10 @@ request:
 | GET | `/api/apiswitch/state` | – |
 | PUT | `/api/apiswitch/config` | full configuration document |
 | GET | `/api/apiswitch/logs` | `?limit=200` |
+| GET | `/api/apiswitch/stats` | retained request statistics and date range |
+| GET | `/api/apiswitch/session-details` | matched session statistics; no conversation contents |
+| POST | `/api/apiswitch/import-dsh` | import DSH providers and models |
+| POST | `/api/apiswitch/copy-provider` | `{ providerId }` |
 | POST | `/api/apiswitch/discover` | `{ providerId }` |
 | POST | `/api/apiswitch/probe` | `{ provider: { id, baseUrl, apiKey, … } }` |
 
@@ -108,27 +112,25 @@ Set `gateway.token` in the panel to require `Authorization: Bearer <token>` for 
 
 ## Develop
 
-The **APISwitch routed usage** and **Original provider usage** pages show routed
-usage by the final upstream provider, and original usage combining DSH's other routes with APISwitch usage
-attributed to the underlying provider. APISwitch usage is a subset of original
-provider usage, not an additional total to add. The original-provider view needs
-the local snapshot from dsh-profile-stats, which must be installed and enabled.
-APISwitch figures are limited to retained request logs and recorded usage; old
-or unattributed usage cannot be reliably mapped back to a provider. See
-`THIRD_PARTY_NOTICES.md` for the dsh-profile-stats-derived client code license.
+The **中转用量** (routed usage) and **供应商用量** (provider usage) pages show
+APISwitch's retained requests by final provider, and direct DSH usage combined
+with APISwitch usage under the underlying provider. Routed usage is already part
+of provider usage; do not add the two totals. Provider usage requires an enabled
+[dsh-profile-stats](https://github.com/Lovenndme/dsh-profile-stats) plugin.
+Content categories are estimates; project and category details are available only
+for records that can be reliably matched to local sessions. Retired logs, missing
+usage and incomplete matches can make history incomplete.
 
-The **Failover statistics** tab summarizes APISwitch's retained request logs for today,
-this week, this month, all retained records, or a fixed start and end date. The
-selected range is stored on the current device and is shared by the settings and
-sidebar entry when reopened. It separates retries from switches
-between candidates and reports request counts, candidate attempts, failures and
-recorded tokens by final provider and unified model. Older rotated-out logs are
-not included; older records may lack attempt details or usage. This is not a
-summary of every DSH session or a billing estimate.
-Both usage pages share the saved date range and chart the most recent 30 dates
-with recorded usage within that range. They also show a 12-week usage calendar,
-token composition, cache-read share and model/provider distributions. Calendar
-cells without recorded usage are marked as unrecorded rather than zero.
+The **故障转移统计** page summarizes retained requests, retries and switches for
+today, this week, this month or a custom range. Its selected range is saved on
+the device. The current log and at most two rotated files are retained; rotation
+starts at about 2 MB per file. Records rotated out are excluded.
+
+A provider copy stays internal to APISwitch and does not add passthrough models
+to the DSH model picker. A DSH provider copy can opt into an independent API key:
+APISwitch attempts to prefill a compatible source URL and then connects directly.
+Enter the address manually if it cannot be determined; the original DSH provider
+is not modified.
 
 ```bash
 npm test              # node --test: manifest, client, host, adapter, engine, gateway
