@@ -14,7 +14,7 @@ behind one stable id. No Python, no sidecar process, no workspace `.env`.
 
 ## Requirements
 
-- DeepSeek Harness `>=0.2.2-rc.1 <0.3.0-0` (see `engines.dsh`), verified with `0.2.2-rc.5`
+- DeepSeek Harness `>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.3.1-0` (see `engines.dsh`); verified with `0.2.2-rc.5`. The 0.3.0-rc.1 LLM runtime has been smoke-tested; full desktop UI verification is pending
 - Node.js `>=20` — the harness runtime already provides it
 - Nothing else: no Python, no PowerShell, no build step for consumers
 
@@ -26,7 +26,7 @@ dsh plugin --profile <profile> add "https://github.com/BXXCAXCA/dsh-apiswitch.gi
 # or from a local checkout / tarball
 dsh plugin --profile <profile> add ./dsh-plugin
 npm pack ./dsh-plugin
-dsh plugin --profile <profile> add ./dsh-apiswitch-1.0.3.tgz
+dsh plugin --profile <profile> add ./dsh-apiswitch-1.0.4.tgz
 ```
 
 Verify the layer without launching the GUI:
