@@ -1,6 +1,6 @@
 {
   "name": "dsh-apiswitch",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "APISwitch for DeepSeek Harness: a native multi-provider router that keeps provider and model switching behind one stable route, with its console inside Harness settings and an optional loopback OpenAI-compatible endpoint.",
   "type": "module",
   "main": "lib/index.js",
@@ -46,7 +46,7 @@
     "url": "https://github.com/BXXCAXCA/dsh-apiswitch/issues"
   },
   "engines": {
-    "dsh": ">=0.2.2-rc.1 <0.3.0-0",
+    "dsh": ">=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.3.1-0",
     "node": ">=20"
   },
   "dsh": {
@@ -63,7 +63,7 @@
       "dshReleases": {
         "0.2.2-rc.5": "verified"
       },
-      "note": "Host half uses ctx.webServer.register and ctx.effect; client half uses the slots and locale services. Both are optional-tolerant: without webServer the panel still shows a static explanation, and without a running gateway the panel reports it instead of failing to load."
+      "note": "Host half uses ctx.webServer.register and ctx.effect; client half uses the slots and locale services. Both are optional-tolerant: without webServer the panel still shows a static explanation, and without a running gateway the panel reports it instead of failing to load. DSH 0.3.0-rc.1 LLM runtime integration was smoke-tested; full desktop UI verification is pending."
     }
   },
   "scripts": {
