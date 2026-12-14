@@ -39,7 +39,7 @@ test('client half uses the module loader envelope keyed by the package name', ()
 
 test('compatibility is declared for the bundle', () => {
   assert.equal(typeof pkg.engines.dsh, 'string')
-  assert.ok(pkg.engines.dsh.includes('0.2.'))
+  assert.equal(pkg.engines.dsh, '>=0.2.2-rc.1 <0.3.0-0 || >=0.3.0-rc.1 <0.3.1-0')
   assert.equal(pkg.dsh.client.platform, 'web')
   assert.deepEqual(pkg.dsh.client.inject, ['slots'])
 })
