@@ -13,11 +13,14 @@ import { planAttempts, noteFailure, noteSuccess } from './routing.js'
 import { MAX_CANDIDATE_RETRIES } from './engine.js'
 
 function configuredReasoning(model) {
-  if (model?.reasoningEfforts?.length) {
-    return { efforts: model.reasoningEfforts.map((id) => ({ id, name: id.charAt(0).toUpperCase() + id.slice(1) })) }
+  let efforts = model?.reasoningEfforts
+  if (!efforts?.length) {
+    const version = /(?:^|\/)deepseek-v4\.1-flash-(1017|1214)$/i.exec(model?.id ?? '')?.[1]
+    if (version === '1017') efforts = ['low', 'high', 'max']
+    if (version === '1214') efforts = ['low', 'medium', 'high', 'xhigh', 'max']
   }
-  if (/(?:^|\/)deepseek-v4\.1-flash-1017$/i.test(model?.id ?? '')) {
-    return { efforts: ['low', 'high', 'max'].map((id) => ({ id, name: id.charAt(0).toUpperCase() + id.slice(1) })) }
+  if (efforts?.length) {
+    return { efforts: efforts.map((id) => ({ id, name: id.charAt(0).toUpperCase() + id.slice(1) })) }
   }
 }
 
@@ -120,17 +123,10 @@ export function createAdapter({ getConfig, engine, llm, providerId = 'apiswitch'
           }
         }
       }
-      // The user can expose this model under its official id, including as a
-      // unified route whose providers use different upstream model names.
+      // Preserve the original 1017 alias for upstreams using shorter model IDs.
       if (resolved && /(?:^|\/)deepseek-v4\.1-flash-1017$/i.test(model)) {
         if (!result.context) result.context = { contextWindow: 1048576 }
-        if (!result.reasoning) result.reasoning = {
-          efforts: [
-            { id: 'low', name: 'Low' },
-            { id: 'high', name: 'High' },
-            { id: 'max', name: 'Max' }
-          ]
-        }
+        if (!result.reasoning) result.reasoning = configuredReasoning({ id: model })
       }
       return result
     },

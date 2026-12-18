@@ -202,6 +202,32 @@ test('unified routes expose common reasoning efforts across DSH and independent 
   assert.deepEqual(info.reasoning.efforts.map((effort) => effort.id), ['low', 'high'])
 })
 
+test('DeepSeek V4.1 Flash 1214 keeps its reasoning selector with a legacy independent copy', async () => {
+  const model = 'deepseek-ai/DeepSeek-V4.1-Flash-1214'
+  const cfg = normalizeConfig({
+    providers: [
+      { id: 'dsh-modelscope', dshProvider: 'modelscope', models: [{ id: model }] },
+      { id: 'dsh-modelscope-copy', baseUrl: 'https://example.invalid', models: [{ id: model }] },
+      { id: 'dsh-tokenrhythm', dshProvider: 'tokenrhythm', models: [{ id: 'deepseek-v4.1-flash-1214' }] }
+    ],
+    unifiedModels: [{
+      id: 'DeepSeek-V4.1-Flash-1214',
+      candidates: [
+        { provider: 'dsh-modelscope', model },
+        { provider: 'dsh-modelscope-copy', model },
+        { provider: 'dsh-tokenrhythm', model: 'deepseek-v4.1-flash-1214' }
+      ]
+    }]
+  })
+  const efforts = ['off', 'low', 'medium', 'high', 'xhigh', 'max'].map((id) => ({ id, name: id }))
+  const llm = { async resolveModelInfo() { return { reasoning: { efforts } } } }
+  const adapter = createAdapter({ getConfig: () => cfg, engine: {}, llm })
+  const info = await adapter.resolveModel('apiswitch', cfg.unifiedModels[0].id)
+  assert.deepEqual(info.reasoning.efforts.map((effort) => effort.id), ['low', 'medium', 'high', 'xhigh', 'max'])
+  const call = await adapter.prepareCall('apiswitch', cfg.unifiedModels[0].id)
+  assert.deepEqual(call.model.reasoning, info.reasoning)
+})
+
 test('imported DSH routes reuse the original adapter and fail over before output', async () => {
   const cfg = normalizeConfig({
     routing: { attempts: 2, failureThreshold: 1 },
