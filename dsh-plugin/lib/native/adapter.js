@@ -12,6 +12,15 @@ import { toHarnessChunks } from './chunks.js'
 import { planAttempts, noteFailure, noteSuccess } from './routing.js'
 import { MAX_CANDIDATE_RETRIES } from './engine.js'
 
+function configuredReasoning(model) {
+  if (model?.reasoningEfforts?.length) {
+    return { efforts: model.reasoningEfforts.map((id) => ({ id, name: id.charAt(0).toUpperCase() + id.slice(1) })) }
+  }
+  if (/(?:^|\/)deepseek-v4\.1-flash-1017$/i.test(model?.id ?? '')) {
+    return { efforts: ['low', 'high', 'max'].map((id) => ({ id, name: id.charAt(0).toUpperCase() + id.slice(1) })) }
+  }
+}
+
 /** Empty catalog label fallback: the id is always a usable display name. */
 function labelOf(entry) {
   if (typeof entry?.label === 'string' && entry.label.length > 0) return entry.label
@@ -80,11 +89,21 @@ export function createAdapter({ getConfig, engine, llm, providerId = 'apiswitch'
       const resolved = resolveModelEntry(config, model)
       const catalogEntry = modelCatalog(config).find((entry) => entry.id === model)
       const result = modelInfo(provider, model, catalogEntry ?? resolved?.record ?? { id: model, label: model })
-      const candidates = resolved?.record.candidates ?? []
+      const candidates = (resolved?.record.candidates ?? []).filter((candidate) => {
+        const upstream = config.providers.find((item) => item.id === candidate.provider)
+        return upstream?.enabled !== false && upstream?.models.some((item) => item.id === candidate.model && item.enabled !== false)
+      })
       const metadata = await Promise.all(candidates.map(async (candidate) => {
         const upstream = config.providers.find((item) => item.id === candidate.provider)
-        if (!upstream?.dshProvider || upstream.dshProvider === providerId || typeof llm?.resolveModelInfo !== 'function') return undefined
-        try { return await llm.resolveModelInfo(upstream.dshProvider, candidate.model, signal) } catch { return undefined }
+        const configured = configuredReasoning(upstream.models.find((item) => item.id === candidate.model))
+        if (!upstream.dshProvider) return { reasoning: configured }
+        if (upstream.dshProvider === providerId) return undefined
+        let info
+        let listed
+        try { info = await llm?.resolveModelInfo?.(upstream.dshProvider, candidate.model, signal) } catch {}
+        if (info?.reasoning) return info
+        try { listed = (await llm?.listModels?.(upstream.dshProvider))?.find((item) => item.id === candidate.model) } catch {}
+        return { ...listed, ...info, reasoning: listed?.reasoning ?? configured }
       }))
       const windows = metadata.map((item) => item?.context?.contextWindow)
       if (!result.context && windows.length > 0 && windows.every((value) => Number.isSafeInteger(value) && value > 0)) {
@@ -93,7 +112,13 @@ export function createAdapter({ getConfig, engine, llm, providerId = 'apiswitch'
       const reasons = metadata.map((item) => item?.reasoning)
       if (reasons.length > 0 && reasons.every((item) => Array.isArray(item?.efforts) && item.efforts.length > 0)) {
         const efforts = reasons[0].efforts.filter((effort) => reasons.every((item) => item.efforts.some((other) => other.id === effort.id)))
-        if (efforts.length > 0) result.reasoning = { efforts }
+        if (efforts.length > 0) {
+          const defaultEffort = reasons[0].defaultEffort
+          result.reasoning = { efforts }
+          if (efforts.some((effort) => effort.id === defaultEffort) && reasons.every((item) => item.defaultEffort === defaultEffort)) {
+            result.reasoning.defaultEffort = defaultEffort
+          }
+        }
       }
       // The user can expose this model under its official id, including as a
       // unified route whose providers use different upstream model names.

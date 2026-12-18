@@ -183,6 +183,25 @@ test('adapter: catalog, model info and a prepared call reach the engine', async 
   assert.deepEqual(chunks.at(-1).reason, { kind: 'stop' })
 })
 
+test('unified routes expose common reasoning efforts across DSH and independent candidates', async () => {
+  const cfg = normalizeConfig({
+    providers: [
+      { id: 'dsh-a', dshProvider: 'a', models: [{ id: 'm' }] },
+      { id: 'http', baseUrl: 'https://example.invalid', models: [{ id: 'm', reasoningEfforts: ['low', 'high'] }] },
+      { id: 'disabled', enabled: false, baseUrl: 'https://example.invalid', models: [{ id: 'm' }] }
+    ],
+    unifiedModels: [{ id: 'alias', candidates: ['dsh-a', 'http', 'disabled'].map((provider) => ({ provider, model: 'm' })) }]
+  })
+  const llm = {
+    async resolveModelInfo() {
+      return { reasoning: { efforts: ['low', 'medium', 'high'].map((id) => ({ id, name: id })) } }
+    }
+  }
+  const adapter = createAdapter({ getConfig: () => cfg, engine: {}, llm })
+  const info = await adapter.resolveModel('apiswitch', 'alias')
+  assert.deepEqual(info.reasoning.efforts.map((effort) => effort.id), ['low', 'high'])
+})
+
 test('imported DSH routes reuse the original adapter and fail over before output', async () => {
   const cfg = normalizeConfig({
     routing: { attempts: 2, failureThreshold: 1 },

@@ -162,6 +162,13 @@ test('DSH import reuses source routes and is idempotent', async () => {
     assert.equal(state.config.providers.length, 1)
     assert.equal(state.config.providers[0].dshProvider, 'source')
     assert.equal(state.config.providers[0].models[0].id, 'test-model')
+    state.config.providers[0].label = 'Old label'
+    state.config.providers[0].models[0].label = 'Old model label'
+    await invoke(routes.get('/api/apiswitch/config'), { method: 'PUT', body: JSON.stringify(state.config) })
+    await call()
+    const refreshed = JSON.parse((await invoke(routes.get('/api/apiswitch/state'))).body)
+    assert.equal(refreshed.config.providers[0].label, 'Source')
+    assert.equal(refreshed.config.providers[0].models[0].label, 'Test Model')
     const copied = JSON.parse((await invoke(routes.get('/api/apiswitch/copy-provider'), { method: 'POST', body: JSON.stringify({ providerId: state.config.providers[0].id }) })).body)
     assert.equal(copied.config.providers[1].dshProvider, 'source')
     assert.equal(copied.config.providers[1].baseUrl, 'https://source.example.invalid/v1')

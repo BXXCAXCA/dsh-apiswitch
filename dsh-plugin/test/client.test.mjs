@@ -351,7 +351,7 @@ test('the DSH import button calls the import endpoint and refreshes state', asyn
 
 test('logs show the failed candidate and the successful fallback', async () => {
   const fetchImpl = async (url) => ({ ok: true, status: 200, json: async () => url.includes('/logs')
-    ? { records: [{ model: 'unified', ok: true, provider: 'backup', upstreamModel: 'm2', attemptDetails: [{ provider: 'primary', model: 'm1', ok: false, status: 'RATE_LIMIT', httpStatus: 429, latencyMs: 12 }, { provider: 'backup', model: 'm2', ok: true, latencyMs: 20 }] }], summary: null }
+    ? { records: [{ ts: new Date(2026, 11, 18, 10, 20, 30).getTime(), model: 'unified', ok: true, provider: 'backup', upstreamModel: 'm2', attemptDetails: [{ provider: 'primary', model: 'm1', ok: false, status: 'RATE_LIMIT', httpStatus: 429, latencyMs: 12 }, { provider: 'backup', model: 'm2', ok: true, latencyMs: 20 }] }], summary: null }
     : EMPTY_STATE })
   const { Panel, hooks } = mountPanel(fetchImpl)
   let tree = render(Panel, hooks)
@@ -364,6 +364,7 @@ test('logs show the failed candidate and the successful fallback', async () => {
   await tick()
   tree = render(Panel, hooks)
   const text = walk(tree).text
+  assert.match(text, /2026-12-18 10:20:30/)
   assert.match(text, /primary \/ m1.*RATE_LIMIT.*HTTP 429/)
   assert.match(text, /backup \/ m2.*成功/)
 })

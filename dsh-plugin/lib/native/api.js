@@ -105,7 +105,7 @@ async function importDsh(context, res) {
     try { catalog = await llm.listModels(entry.id) } catch { skipped.push(entry.id); continue }
     const items = (Array.isArray(catalog) ? catalog : []).filter((item) => typeof item?.id === 'string' && item.id.length > 0)
     if (items.length === 0) continue
-    let existing = providers.find((p) => p.dshProvider === entry.id)
+    let existing = providers.find((p) => p.dshProvider === entry.id && !p.internalOnly)
     if (!existing) {
       const id = 'dsh-' + encodeURIComponent(entry.id).replaceAll('%', '_')
       if (providers.some((p) => p.id === id)) { skipped.push(entry.id); continue }
@@ -116,35 +116,40 @@ async function importDsh(context, res) {
     const modelIndexes = new Map(mergedModels.map((model, index) => [model.id, index]))
     const added = []
     for (const item of items) {
-      let contextWindow = positiveContextWindow(item?.context?.contextWindow ?? item?.contextWindow)
-      if (contextWindow === 0 && typeof llm.resolveModelInfo === 'function') {
+      let info
+      if (typeof llm.resolveModelInfo === 'function') {
         try {
-          const info = await llm.resolveModelInfo(entry.id, item.id)
-          contextWindow = positiveContextWindow(info?.context?.contextWindow)
+          info = await llm.resolveModelInfo(entry.id, item.id)
         } catch {
           // Keep the imported model usable; its context window can be entered manually.
         }
       }
+      const contextWindow = positiveContextWindow(info?.context?.contextWindow ?? item?.context?.contextWindow ?? item?.contextWindow)
+      const efforts = (info?.reasoning ?? item?.reasoning)?.efforts
+      const metadata = {
+        label: info?.name || item.name || item.id,
+        ...(contextWindow > 0 ? { contextWindow } : {}),
+        ...(Array.isArray(efforts) ? { reasoningEfforts: efforts.map((effort) => effort.id) } : info ? { reasoningEfforts: [] } : {})
+      }
       const existingIndex = modelIndexes.get(item.id)
       if (existingIndex !== undefined) {
-        // Preserve a user's explicit value, while allowing re-import to fill a missing one.
-        if (mergedModels[existingIndex].contextWindow <= 0 && contextWindow > 0) {
-          mergedModels[existingIndex] = { ...mergedModels[existingIndex], contextWindow }
-        }
+        mergedModels[existingIndex] = { ...mergedModels[existingIndex], ...metadata }
         continue
       }
       modelIndexes.set(item.id, mergedModels.length)
-      const model = { id: item.id, label: item.name || item.id }
-      if (contextWindow > 0) model.contextWindow = contextWindow
+      const model = { id: item.id, ...metadata }
       mergedModels.push(model)
       added.push(model)
     }
     const index = providers.indexOf(existing)
-    providers[index] = { ...existing, models: mergedModels }
+    providers[index] = { ...existing, label: entry.name || entry.id, models: mergedModels }
     imported++
     models += added.length
   }
-  if (imported > 0) await context.setConfig({ ...current, providers })
+  if (imported > 0) {
+    const saved = await context.setConfig({ ...current, providers })
+    context.onConfigChanged?.(saved)
+  }
   sendJson(res, 200, { ok: true, providers: imported, models, skipped })
 }
 

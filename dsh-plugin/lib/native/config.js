@@ -71,6 +71,9 @@ function normalizeModel(raw, providerId, index) {
     label: typeof raw?.label === 'string' && raw.label.trim().length > 0 ? raw.label.trim() : id,
     contextWindow: positiveInt(raw?.contextWindow, 0),
     maxTokens: positiveInt(raw?.maxTokens, 0),
+    ...(Array.isArray(raw?.reasoningEfforts) ? {
+      reasoningEfforts: [...new Set(raw.reasoningEfforts.filter((effort) => typeof effort === 'string').map((effort) => effort.trim()).filter(Boolean))]
+    } : {}),
     enabled: raw?.enabled !== false
   }
 }

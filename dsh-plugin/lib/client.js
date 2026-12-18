@@ -159,6 +159,7 @@ window.__ModuleLoader__.load({
       'field.modelLabel': '显示名',
       'field.contextWindow': '上下文',
       'field.maxTokens': '最大输出',
+      'field.reasoningEfforts': '推理强度（逗号分隔）',
       'field.modelEnabled': '启用',
       'field.strategy': '策略',
       'field.candidates': '候选',
@@ -195,7 +196,7 @@ window.__ModuleLoader__.load({
       'logs.calls': '调用',
       'logs.failureRate': '失败率',
       'logs.averageLatency': '平均延迟',
-      'logs.time': '时间',
+      'logs.time': '日期时间',
       'logs.model': '模型',
       'logs.upstream': '上游',
       'logs.status': '状态',
@@ -363,6 +364,7 @@ window.__ModuleLoader__.load({
       'field.modelLabel': 'Label',
       'field.contextWindow': 'Context',
       'field.maxTokens': 'Max output',
+      'field.reasoningEfforts': 'Reasoning efforts (comma-separated)',
       'field.modelEnabled': 'On',
       'field.strategy': 'Strategy',
       'field.candidates': 'Candidates',
@@ -399,7 +401,7 @@ window.__ModuleLoader__.load({
       'logs.calls': 'calls',
       'logs.failureRate': 'failure rate',
       'logs.averageLatency': 'avg latency',
-      'logs.time': 'Time',
+      'logs.time': 'Date and time',
       'logs.model': 'Model',
       'logs.upstream': 'Upstream',
       'logs.status': 'Status',
@@ -792,7 +794,9 @@ window.__ModuleLoader__.load({
       const value = Number(ts)
       if (!Number.isFinite(value) || value <= 0) return '--:--:--'
       const date = new Date(value)
-      return pad2(date.getHours()) + ':' + pad2(date.getMinutes()) + ':' + pad2(date.getSeconds())
+      if (Number.isNaN(date.getTime())) return '--:--:--'
+      return date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate()) + ' ' +
+        pad2(date.getHours()) + ':' + pad2(date.getMinutes()) + ':' + pad2(date.getSeconds())
     }
 
     function formatMs(value) {
@@ -823,6 +827,7 @@ window.__ModuleLoader__.load({
         label: model && typeof model.label === 'string' ? model.label : '',
         contextWindow: model && model.contextWindow ? String(model.contextWindow) : '',
         maxTokens: model && model.maxTokens ? String(model.maxTokens) : '',
+        reasoningEfforts: (model?.reasoningEfforts ?? []).join(', '),
         enabled: !model || model.enabled !== false
       }
     }
@@ -888,6 +893,7 @@ window.__ModuleLoader__.load({
             label: trim(row.label) || trim(row.id),
             contextWindow: integer(row.contextWindow, 0),
             maxTokens: integer(row.maxTokens, 0),
+            ...(trim(row.reasoningEfforts) ? { reasoningEfforts: trim(row.reasoningEfforts).split(/[,，]/).map((effort) => effort.trim()).filter(Boolean) } : {}),
             enabled: row.enabled !== false
           }))
       }
@@ -1161,6 +1167,7 @@ window.__ModuleLoader__.load({
           h(Field, { label: t('field.modelLabel') }, h(Input, { value: row.label, disabled: disabled, onChange: (value) => updateModel(index, { label: value }) })),
           h(Field, { label: t('field.contextWindow') }, h(Input, { value: row.contextWindow, short: true, disabled: disabled, onChange: (value) => updateModel(index, { contextWindow: value }) })),
           h(Field, { label: t('field.maxTokens') }, h(Input, { value: row.maxTokens, short: true, disabled: disabled, onChange: (value) => updateModel(index, { maxTokens: value }) })),
+          h(Field, { label: t('field.reasoningEfforts') }, h(Input, { value: row.reasoningEfforts || '', disabled: disabled, onChange: (value) => updateModel(index, { reasoningEfforts: value }) })),
           h(
             'div',
             { style: STYLE.modelRowEnd },
